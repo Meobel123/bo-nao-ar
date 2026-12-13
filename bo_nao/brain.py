@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 from bo_nao.contract import CONTRACT
 from pydantic import ValidationError
 
+from bo_nao.ky_uc import MemoryStore, extract_facts, prompt_text, wants_forget_all, wants_forget_that
 from bo_nao.gate import BadOutput, GateResult, _command_adapter, check_output
 from bo_nao.llm import ChatMessage, LLMClient, LLMError, ToolResult, ToolSpec
 from bo_nao.memory import ShortTermMemory
@@ -48,6 +50,8 @@ class Brain:
         tz_name: str = "Asia/Ho_Chi_Minh",
         log_conversation: bool = True,
         tools: list[Tool] | None = None,
+        memories: MemoryStore | None = None,
+        memory_cfg: dict[str, Any] | None = None,
     ):
         self.llm = llm
         self.persona = persona
@@ -55,11 +59,23 @@ class Brain:
         self.log_conversation = log_conversation
         self.tools: dict[str, Tool] = {t.name: t for t in (tools or [])}
         self.schema = reply_schema(CONTRACT)
+        self.memories = memories  # bộ nhớ dài hạn (SQLite); None: không dùng
+        self.memory_cfg = memory_cfg or {}
 
     def tool_specs(self) -> list[ToolSpec]:
         return [ToolSpec(t.name, t.description, t.parameters) for t in self.tools.values()]
 
-    def system_prompt(self, memory: ShortTermMemory, state: CharacterState | None = None) -> str:
+    def memory_section(self, memory: ShortTermMemory, user_text: str) -> str:
+        """Phần 4 của lời nhắc: ký ức liên quan câu đang nói (và câu ngay trước, cho câu hỏi nối tiếp)."""
+        if self.memories is None:
+            return ""
+        texts = [user_text] + [t.user for t in memory.turns[-1:]]
+        facts = self.memories.relevant(
+            texts, self.memory_cfg.get("insert_all_up_to", 12), self.memory_cfg.get("max_in_prompt", 8)
+        )
+        return prompt_text(facts, self.memories.count())
+
+    def system_prompt(self, memory: ShortTermMemory, state: CharacterState | None = None, user_text: str = "") -> str:
         return build_system_prompt(
             self.persona,
             CONTRACT,
@@ -69,8 +85,53 @@ class Brain:
                 [t.prompt_hint for t in self.tools.values() if t.prompt_hint],
                 (state or CharacterState()).describe_music() if any(t.controls for t in self.tools.values()) else "",
             ),
+            memories=self.memory_section(memory, user_text),
             conversation_summary=memory.summary,
         )
+
+    def _forget_fallback(self, user_text, memory, turn, tool_log, gated, forgot_all: bool) -> None:
+        """Người dùng bảo quên mà LLM không gọi forget_memory: quên chuyện ở câu ngay trước bằng code."""
+        if self.memories is None or forgot_all or turn.locked or not wants_forget_that(user_text):
+            return
+        if any(t["name"] == "forget_memory" and t.get("ok") for t in tool_log):
+            return
+        memory.skip_next_extract = True
+        if not memory.turns:
+            return
+        prev = memory.turns[-1]
+        memory.forget_topics.append(prev.user)
+        memory.unextracted = [t for t in memory.unextracted if t.user != prev.user]
+        deleted = self.memories.delete([f.id for f in self.memories.matching(prev.user)])
+        gated.fixes.append(f"Bảo quên mà LLM không gọi công cụ: quên chuyện ở câu trước (xóa {deleted} ký ức đã lưu)")
+
+    async def remember_session(self, memory: ShortTermMemory) -> int:
+        """Cuối phiên: rút tối đa 5 sự kiện từ các lượt chưa rút và lưu vào SQLite. Trả về số ký ức mới."""
+        if self.memories is None or not memory.unextracted:
+            return 0
+        turns = list(memory.unextracted)
+        memory.unextracted.clear()
+        transcript = []
+        for t in turns:
+            try:
+                said = json.loads(t.reply_json).get("text", "")
+            except (ValueError, AttributeError):
+                said = t.reply_json
+            transcript.append((t.user, said))
+        try:
+            items = await extract_facts(
+                self.llm, transcript, self.memories.all(), memory.forget_topics,
+                self.memory_cfg.get("max_facts_per_session", 5),
+            )
+        except LLMError as e:
+            memory.unextracted[:0] = turns  # để lần đóng kết nối sau thử lại
+            log.warning("Rút ký ức thất bại (%s): %s", e.kind, e)
+            return 0
+        added = self.memories.add(items)
+        if self.log_conversation:
+            log.info("Đã lưu %d ký ức mới: %s", len(added), "; ".join(f.text for f in added))
+        else:
+            log.info("Đã lưu %d ký ức mới", len(added))
+        return len(added)
 
     def _refusal(self, name: str, turn: TurnContext) -> str | None:
         """Lý do không cho chạy công cụ trong lượt này (None là được chạy)."""
@@ -167,11 +228,26 @@ class Brain:
         calls: list[dict[str, Any]] = trace.setdefault("llm_calls", [])
         tool_log: list[dict[str, Any]] = trace.setdefault("tools", [])
 
-        system = self.system_prompt(memory, state)
+        forgot_all = None
+        if self.memories is not None and wants_forget_all(user_text):
+            # "Xóa hết những gì em nhớ": xóa thật bằng code trước khi hỏi LLM, không trông vào việc LLM gọi công cụ.
+            forgot_all = self.memories.delete_all()
+            memory.forget_session()
+            memory.skip_next_extract = True
+            trace["forgot_all"] = forgot_all
+            log.info("Người dùng bảo xóa hết: đã xóa %d ký ức và lịch sử phiên", forgot_all)
+        system = self.system_prompt(memory, state, user_text)
+        if forgot_all is not None:
+            system += (
+                f"\n\n# Việc hệ thống vừa làm\nTheo yêu cầu của người dùng, hệ thống đã xóa thật toàn bộ "
+                f"{forgot_all} ký ức dài hạn và lịch sử trò chuyện. Hãy xác nhận ngắn gọn là đã quên hết."
+            )
         messages = memory.messages_with(user_text)
-        turn = TurnContext(turn_timeout=TURN_TIMEOUT, base_url=base_url, state=state)
+        turn = TurnContext(turn_timeout=TURN_TIMEOUT, base_url=base_url, state=state, memory=memory)
         # Chỉ đưa công cụ dính tới câu này (mô hình nhỏ hay gọi công cụ thừa, ví dụ câu chào cũng xem thời tiết).
         offered = [t for t in self.tools.values() if t.wanted(user_text, t.name in memory.last_tools)]
+        if forgot_all is not None:
+            offered = [t for t in offered if t.name != "forget_memory"]
         trace["tools_offered"] = [t.name for t in offered]
         tool_rounds = 0
         last_round: list[str] = []  # tên công cụ đã gọi ở vòng trước
@@ -276,6 +352,7 @@ class Brain:
                 gated.reply.text = TOOL_FAILED_TEXT
                 gated.reply.emotion = "sad"
             self._apply_tool_effects(gated, turn, state, tool_log, user_text)
+            self._forget_fallback(user_text, memory, turn, tool_log, gated, forgot_all is not None)
             trace["fixes"] = gated.fixes
             memory.last_tools = {t["name"] for t in tool_log if not t.get("refused")}
             return gated

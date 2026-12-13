@@ -29,6 +29,8 @@ class TurnContext:
     base_url: str = ""
     # Trạng thái nhân vật (đang ngồi/nhảy, đang phát bài gì) để công cụ đọc.
     state: Any = None
+    # Bộ nhớ ngắn hạn của phiên (công cụ quên ghi chuyện cần quên vào đây).
+    memory: Any = None
     # Lệnh do công cụ sinh ra trong lượt này (play_music, stop_music, set_volume) và hành động đi kèm.
     # Brain gắn chúng vào câu trả lời sau cổng kiểm tra; LLM không tự viết lệnh.
     commands: list[dict[str, Any]] = field(default_factory=list)

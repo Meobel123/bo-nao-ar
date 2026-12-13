@@ -15,6 +15,8 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from bo_nao import config
+from bo_nao.ky_uc import make_store
+from bo_nao.tools.forget import ForgetMemoryTool
 from bo_nao.brain import Brain
 from bo_nao.contract import (
     CONTRACT,
@@ -82,14 +84,30 @@ class SessionStore:
         self.resume_seconds = resume_seconds
         self.clock = clock
         self._detached: dict[str, tuple[Session, float]] = {}
+        # Phiên đang có kết nối mở, kèm số kết nối đang dùng nó. Điện thoại (hay nút "Kết nối lại")
+        # có thể mở kết nối mới trước khi kết nối cũ kịp đóng: khi đó dùng chung phiên, không mất lịch sử.
+        self._active: dict[str, tuple[Session, int]] = {}
 
     def take(self, key: str) -> Session | None:
+        """Phiên cũ của máy này (đang mở, hoặc mới ngắt trong resume_seconds giây); None nếu không có."""
+        if key in self._active:
+            return self._active[key][0]
         now = self.clock()
         self._detached = {k: v for k, v in self._detached.items() if now - v[1] <= self.resume_seconds}
         item = self._detached.pop(key, None)
         return item[0] if item else None
 
+    def attach(self, key: str, session: Session) -> None:
+        old = self._active.get(key)
+        self._active[key] = (session, old[1] + 1 if old and old[0] is session else 1)
+
     def detach(self, key: str, session: Session) -> None:
+        cur = self._active.get(key)
+        if cur and cur[0] is session and cur[1] > 1:
+            self._active[key] = (session, cur[1] - 1)  # vẫn còn kết nối khác đang dùng phiên này
+            return
+        if cur and cur[0] is session:
+            del self._active[key]
         self._detached[key] = (session, self.clock())
 
 
@@ -107,6 +125,10 @@ async def lifespan(app: FastAPI):
     created = False
     if getattr(app.state, "brain", None) is None:
         llm = make_llm_client(s["llm"])
+        tz = s.get("timezone", "Asia/Ho_Chi_Minh")
+        ltm = s.get("long_term_memory", {})
+        store = make_store(ltm, tz)
+        log.info("Ký ức dài hạn: %d điều đã lưu", store.count())
         app.state.brain = Brain(
             llm,
             config.persona(),
@@ -116,7 +138,10 @@ async def lifespan(app: FastAPI):
                 WeatherTool(WeatherService(config.location())),
                 make_search_tool(s["search"], s.get("timezone", "Asia/Ho_Chi_Minh")),
                 *make_music_tools(s["music"]),
+                ForgetMemoryTool(store),
             ],
+            memories=store,
+            memory_cfg=ltm,
         )
         created = True
         log.info("Dùng LLM %s / %s, công cụ: %s", s["llm"]["provider"], s["llm"]["model"],
@@ -265,6 +290,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     else:
         session = new_session()
         log.info("Kết nối mới từ %s", client)
+    sessions.attach(host, session)
     try:
         while True:
             event = await ws.receive()
@@ -295,3 +321,8 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     finally:
         sessions.detach(host, session)
         log.info("Đóng kết nối %s (giữ phiên %.0f giây)", client, sessions.resume_seconds)
+        # Cuối phiên: rút tối đa 5 sự kiện đáng nhớ về người dùng, lưu vào SQLite.
+        try:
+            await brain.remember_session(session.memory)
+        except Exception:  # không để lỗi lúc lưu ký ức làm hỏng server
+            log.exception("Lỗi khi lưu ký ức cuối phiên")

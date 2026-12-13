@@ -32,6 +32,12 @@ class ShortTermMemory:
     turns: list[Turn] = field(default_factory=list)
     summary: str = ""
     last_tools: set[str] = field(default_factory=set)  # công cụ đã dùng ở lượt trước (để nhận câu hỏi nối tiếp)
+    # Các lượt chưa được rút ký ức dài hạn (rút khi kết nối đóng rồi xóa danh sách này).
+    unextracted: list[Turn] = field(default_factory=list)
+    # Chuyện người dùng bảo quên trong phiên này (để lúc rút ký ức cuối phiên không lưu lại).
+    forget_topics: list[str] = field(default_factory=list)
+    # Lượt sắp thêm là lượt bảo quên: không rút ký ức từ lượt đó.
+    skip_next_extract: bool = False
 
     def __post_init__(self) -> None:
         if not 0 < self.keep_recent_turns < self.max_turns:
@@ -47,6 +53,16 @@ class ShortTermMemory:
 
     def add(self, user_text: str, reply_json: str) -> None:
         self.turns.append(Turn(user_text, reply_json))
+        if self.skip_next_extract:
+            self.skip_next_extract = False
+        else:
+            self.unextracted.append(Turn(user_text, reply_json))
+
+    def forget_session(self) -> None:
+        """Người dùng bảo xóa hết: quên cả cuộc trò chuyện đang diễn ra."""
+        self.turns.clear()
+        self.summary = ""
+        self.unextracted.clear()
 
     def needs_summary(self) -> bool:
         return len(self.turns) > self.max_turns

@@ -21,6 +21,19 @@ memory:
   # Khi vượt max_turns: tóm tắt phần cũ, chỉ giữ nguyên bấy nhiêu lượt mới nhất.
   keep_recent_turns: 10
 
+long_term_memory:
+  # Ký ức dài hạn về người dùng, lưu trong data/<file> (thư mục data/ không lên git).
+  # Xem danh sách: uv run python -m bo_nao.ky_uc
+  file: ky_uc.sqlite
+  # Cuối mỗi phiên (khi kết nối đóng) rút tối đa bấy nhiêu sự kiện mới.
+  max_facts_per_session: 5
+  # Có ít hơn hoặc bằng số này thì chèn hết vào lời nhắc; nhiều hơn thì lọc theo từ khóa.
+  insert_all_up_to: 12
+  # Khi lọc: đưa tối đa bấy nhiêu ký ức vào lời nhắc mỗi lượt.
+  max_in_prompt: 8
+  # Giữ tối đa bấy nhiêu ký ức; quá thì bỏ cái cũ nhất (trừ tên).
+  max_total: 200
+
 session:
   # Rớt mạng rồi nối lại trong bấy nhiêu giây thì vẫn giữ lịch sử và trạng thái nhân vật.
   resume_seconds: 300

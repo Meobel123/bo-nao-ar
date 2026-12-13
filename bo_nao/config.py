@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,11 @@ from dotenv import load_dotenv
 from bo_nao.contract import PROJECT_DIR
 
 CONFIG_DIR = PROJECT_DIR / "config"
+
+
+def data_dir() -> Path:
+    """Thư mục data/ (ký ức SQLite, số lượt tra cứu). Không lên git. Test đặt BO_NAO_DATA_DIR sang thư mục tạm."""
+    return Path(os.environ.get("BO_NAO_DATA_DIR") or PROJECT_DIR / "data")
 
 
 def load_env() -> None:
