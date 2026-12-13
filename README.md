@@ -32,6 +32,8 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 - Cần khóa Gemini trong `.env` (`LLM_API_KEY=`). Tên mô hình và các thiết lập khác ở `config/settings.yaml`; tính cách nhân vật ở `config/persona.yaml`. Sửa xong thì tắt và chạy lại server.
 - Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
 - Thời tiết: nhân vật tự lấy từ Open-Meteo (miễn phí, không cần khóa). Nơi mặc định (khi hỏi mà không nói nơi nào) ở `config/location.yaml`, hiện là Thành phố Hồ Chí Minh. Kết quả được nhớ tạm 12 phút cho mỗi nơi.
+- Tra cứu internet: nhân vật tự tra bằng Tavily khi cần tin mới (tin tức, giá cả, kết quả trận đấu…). Cần khóa Tavily: đăng ký miễn phí ở tavily.com (1.000 lượt mỗi tháng, không cần thẻ), dán khóa vào dòng `TAVILY_API_KEY=` trong `.env`. Số lượt đã dùng trong tháng ghi ở `data/search_usage.json`; hết lượt thì nhân vật nói thật là chưa tra được. Danh sách trang bị chặn và các giới hạn nằm ở mục `search` trong `config/settings.yaml`.
+- An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
 ## Chạy kiểm thử
 

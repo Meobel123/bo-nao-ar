@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 import httpx
 
-from bo_nao.tools import Tool
+from bo_nao.tools import Tool, TurnContext
 
 log = logging.getLogger("bo_nao.weather")
 
@@ -288,7 +288,7 @@ class WeatherTool(Tool):
             "Kết quả có trường loi thì nói thật là chưa lấy được thời tiết, tuyệt đối không đoán số."
         )
 
-    async def run(self, args: dict[str, Any]) -> dict[str, Any]:
+    async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         location = args.get("location")
         if location is not None and not isinstance(location, str):
             location = str(location)

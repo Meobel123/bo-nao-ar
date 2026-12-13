@@ -1,13 +1,49 @@
-"""Công cụ mà LLM được gọi (thời tiết, sau này: tra cứu, nhạc, thiết bị)."""
+"""Công cụ mà LLM được gọi (thời tiết, tra cứu, sau này: nhạc, thiết bị)."""
 
 from __future__ import annotations
 
 import re
+import time
 from abc import ABC, abstractmethod
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Callable
 
 # Câu hỏi nối tiếp ngay sau một lượt vừa dùng công cụ, ví dụ "thế ở Hà Nội thì sao?", "còn ngày mai?".
 FOLLOW_UP = re.compile(r"thì sao|thế còn|còn .*\?|(^|\s)(ở|tại)\s|ngày mai|ngày kia|mai thì|tuần (này|sau)", re.I)
+
+# Hợp đồng: cả lượt không quá 15 giây. Luôn chừa bấy nhiêu giây cho lần gọi LLM cuối cùng.
+REPLY_RESERVE_SECONDS = 3.0
+
+
+@dataclass
+class TurnContext:
+    """Thông tin của một lượt trả lời, tạo mới cho mỗi câu người dùng nói."""
+
+    turn_timeout: float = 15.0
+    clock: Callable[[], float] = time.monotonic
+    started: float = field(default=-1.0)
+    calls: dict[str, int] = field(default_factory=dict)  # số lần đã gọi từng công cụ
+    # Đã đưa nội dung từ internet vào lượt này: khóa mọi công cụ điều khiển (nhạc, thiết bị).
+    locked: bool = False
+    _windows: dict[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.started < 0:
+            self.started = self.clock()
+
+    def elapsed(self) -> float:
+        return self.clock() - self.started
+
+    def deadline(self, name: str, budget_seconds: float) -> float:
+        """Hạn chót (theo clock) cho công cụ `name`: budget tính từ lần gọi đầu,
+        nhưng không vượt quá giới hạn cả lượt trừ phần chừa cho câu trả lời."""
+        if name not in self._windows:
+            self._windows[name] = self.clock() + budget_seconds
+        turn_end = self.started + self.turn_timeout - REPLY_RESERVE_SECONDS
+        return min(self._windows[name], turn_end)
+
+    def remaining(self, name: str, budget_seconds: float) -> float:
+        return self.deadline(name, budget_seconds) - self.clock()
 
 
 class Tool(ABC):
@@ -19,6 +55,12 @@ class Tool(ABC):
     # Từ khóa: chỉ đưa công cụ cho LLM khi câu người dùng có dính tới việc này.
     # Mô hình nhỏ hay gọi công cụ thừa (ví dụ câu chào cũng đi xem thời tiết), nên server lọc trước.
     triggers: re.Pattern[str] | None = None
+    max_calls_per_turn: int = 1
+    # Công cụ điều khiển (nhạc, thiết bị): chỉ được chạy theo câu nói của người dùng,
+    # bị khóa trong lượt đã đưa nội dung từ internet vào.
+    controls: bool = False
+    # Kết quả lấy từ nguồn không tin được (internet): gọi công cụ này là khóa công cụ điều khiển.
+    untrusted_output: bool = False
 
     def wanted(self, user_text: str, used_last_turn: bool = False) -> bool:
         if self.triggers is None or self.triggers.search(user_text):
@@ -26,7 +68,7 @@ class Tool(ABC):
         return used_last_turn and bool(FOLLOW_UP.search(user_text))
 
     @abstractmethod
-    async def run(self, args: dict[str, Any]) -> dict[str, Any]:
+    async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         """Chạy công cụ. Không ném lỗi: lỗi thì trả về {"loi": "..."} để LLM nói thật."""
 
     def failed(self, result: dict[str, Any]) -> bool:

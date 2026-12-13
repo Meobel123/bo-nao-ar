@@ -31,6 +31,7 @@ from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import setup_logging, write_turn
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import CharacterState
+from bo_nao.tools.search import make_search_tool
 from bo_nao.tools.weather import WeatherService, WeatherTool
 
 setup_logging()
@@ -107,7 +108,10 @@ async def lifespan(app: FastAPI):
             config.persona(),
             tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"),
             log_conversation=s.get("logging", {}).get("log_conversation", True),
-            tools=[WeatherTool(WeatherService(config.location()))],
+            tools=[
+                WeatherTool(WeatherService(config.location())),
+                make_search_tool(s["search"], s.get("timezone", "Asia/Ho_Chi_Minh")),
+            ],
         )
         created = True
         log.info("Dùng LLM %s / %s, công cụ: %s", s["llm"]["provider"], s["llm"]["model"],

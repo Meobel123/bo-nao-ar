@@ -120,3 +120,8 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 
 - Khi nhân vật đi xem thời tiết, server gửi `status` với `state: "checking_weather"` (cùng `id` với câu hỏi) ngay trước khi gọi Open-Meteo, sau `status: thinking`. Không thêm loại tin mới, hợp đồng không đổi.
 - Dữ liệu thời tiết lấy từ Open-Meteo, giấy phép CC BY 4.0, gói miễn phí chỉ cho mục đích phi thương mại (tối đa 10.000 lần gọi mỗi ngày). **Ứng dụng phải hiện dòng ghi công** ở đâu đó người dùng thấy được (ví dụ màn hình Giới thiệu): "Weather data by Open-Meteo.com" kèm liên kết https://open-meteo.com/ và "Location data based on GeoNames" (dữ liệu tìm địa điểm). Server không thể tự làm việc này vì câu nói của nhân vật không chứa liên kết.
+
+## Ghi chú cho chủ dự án: tra cứu internet (Tavily)
+
+- Khi nhân vật tra internet, server gửi `status` với `state: "searching"` (cùng `id`) ngay trước mỗi lần tra; một câu hỏi có thể có tối đa 2 lần. Hợp đồng không đổi.
+- Lượt nào đã tra internet thì `reply.commands` luôn rỗng (không bật nhạc, không đổi âm lượng, sau này không điều khiển thiết bị), dù nội dung tra được có "ra lệnh" gì đi nữa. Người dùng muốn bật nhạc thì nói ở câu sau.

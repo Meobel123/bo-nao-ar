@@ -10,6 +10,7 @@ from typing import Any
 
 # Test ghi log vào thư mục tạm, không lẫn vào logs/ thật. Phải đặt trước khi import bo_nao.
 os.environ["BO_NAO_LOG_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_logs_")
+os.environ["BO_NAO_DATA_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_data_")
 
 import pytest  # noqa: E402
 

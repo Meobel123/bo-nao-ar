@@ -30,5 +30,48 @@ logging:
   # Log vẫn ghi id lượt, thời gian, số token, mã lỗi.
   log_conversation: true
 
+search:
+  # Công cụ 2: tra cứu internet bằng Tavily (https://docs.tavily.com, đọc ngày 2026-12-13).
+  provider: tavily
+  api_base: https://api.tavily.com
+  # Tên biến trong .env chứa khóa Tavily.
+  api_key_env: TAVILY_API_KEY
+  # Số trang lấy về mỗi lần tra (LLM được chọn 1 đến 5).
+  max_results: 3
+  # Giới hạn độ dài đưa cho LLM: chỉ tiêu đề, tên nguồn, địa chỉ, đoạn trích ngắn.
+  title_max_chars: 120
+  snippet_max_chars: 300
+  total_max_chars: 1500
+  # Lưu tạm kết quả theo câu tìm (phút).
+  cache_minutes: 10
+  # Chờ tối đa mỗi lần gọi (giây). Không thử lại để giữ trong khoảng 12 giây.
+  timeout_seconds: 6
+  # Tối đa bấy nhiêu lần tra cho mỗi câu hỏi, tổng thời gian tra không quá bấy nhiêu giây.
+  max_searches_per_turn: 2
+  turn_budget_seconds: 12
+  # Hạn mức mỗi tháng (gói miễn phí: 1.000 credit, một lần tra cơ bản tốn 1 credit).
+  # Số lượt đã dùng lưu ở data/search_usage.json.
+  monthly_limit: 1000
+  warn_ratio: 0.9
+  # Tên miền chặn: không bao giờ đưa nội dung từ các trang này (kể cả tên miền con).
+  blocked_domains:
+    - pornhub.com
+    - xvideos.com
+    - xnxx.com
+    - onlyfans.com
+    - 188bet.com
+    - w88.com
+    - fb88.com
+    - fun88.com
+    - bet365.com
+    - 1xbet.com
+    - kubet.com
+    - jun88.com
+    - new88.com
+    - hi88.com
+    - shbet.com
+    - 4chan.org
+    - 8kun.top
+
 # Múi giờ dùng để báo ngày giờ hiện tại cho LLM.
 timezone: Asia/Ho_Chi_Minh
