@@ -1,0 +1,17 @@
+# Bí mật: không bao giờ đưa lên git
+.env
+
+# Môi trường Python do uv tạo
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Dữ liệu chạy trên máy
+logs/
+data/
+nhac/
+
+# File rác của hệ điều hành và IDE
+.DS_Store
+.idea/

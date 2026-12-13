@@ -1,0 +1,6 @@
+[project]
+name = "bo-nao-ar"
+version = "0.1.0"
+description = "Bộ não AI cho nhân vật đồng hành AR"
+requires-python = ">=3.12,<3.13"
+dependencies = []
