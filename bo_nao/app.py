@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import socket
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from bo_nao import config
@@ -31,6 +33,7 @@ from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import setup_logging, write_turn
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import CharacterState
+from bo_nao.tools.music import is_local_host, make_music_tools, music_folder
 from bo_nao.tools.search import make_search_tool
 from bo_nao.tools.weather import WeatherService, WeatherTool
 
@@ -66,6 +69,7 @@ LLM_ERROR_CODES = {
 class Session:
     memory: ShortTermMemory
     state: CharacterState = field(default_factory=CharacterState)
+    server_msgs: int = 0  # đếm tin server tự gửi (không trả lời câu nào), để đặt id "server-1", "server-2"…
 
 
 class SessionStore:
@@ -111,6 +115,7 @@ async def lifespan(app: FastAPI):
             tools=[
                 WeatherTool(WeatherService(config.location())),
                 make_search_tool(s["search"], s.get("timezone", "Asia/Ho_Chi_Minh")),
+                *make_music_tools(s["music"]),
             ],
         )
         created = True
@@ -140,6 +145,39 @@ def test_page() -> FileResponse:
     return FileResponse(TEST_PAGE, media_type="text/html; charset=utf-8")
 
 
+@app.get("/nhac/{name}")
+def music_file(name: str) -> FileResponse:
+    """Phục vụ file mp3 trong nhac/ để điện thoại cùng mạng tải về phát. Chỉ file .mp3, không ra ngoài thư mục."""
+    folder = music_folder(config.settings()["music"]).resolve()
+    path = (folder / name).resolve()
+    if path.parent != folder or path.suffix.lower() != ".mp3" or not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+def lan_ip() -> str:
+    """Địa chỉ mạng của máy trong Wi-Fi (ví dụ 192.168.1.5). Không gửi gói tin nào ra ngoài."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("10.255.255.255", 1))
+            return sock.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def public_base_url(ws: WebSocket) -> str:
+    """Địa chỉ web của server mà điện thoại tải được, dùng cho url nhạc. Không dùng localhost."""
+    fixed = (config.settings().get("music", {}).get("public_base_url") or "").strip()
+    if fixed:
+        return fixed.rstrip("/")
+    scheme = "https" if ws.url.scheme == "wss" else "http"
+    host = ws.headers.get("host") or ""
+    if host and not is_local_host(host):
+        return f"{scheme}://{host}"  # điện thoại nối qua địa chỉ nào thì dùng địa chỉ đó
+    port = ws.url.port or os.environ.get("PORT") or 8000
+    return f"{scheme}://{lan_ip()}:{port}"
+
+
 def error_code_for(e: BaseException) -> str:
     if isinstance(e, asyncio.TimeoutError):
         return "llm_timeout"
@@ -148,7 +186,7 @@ def error_code_for(e: BaseException) -> str:
     return "bad_output"
 
 
-async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: Session) -> None:
+async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: Session, base_url: str = "") -> None:
     t0 = time.monotonic()
     # Hợp đồng: gửi status trong 1 giây.
     await ws.send_text(Status(id=msg.id, state="thinking").model_dump_json())
@@ -163,7 +201,7 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
     out: Reply | Error
     try:
         gated = await asyncio.wait_for(
-            brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status),
+            brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status, base_url=base_url),
             timeout=TURN_TIMEOUT,
         )
     except (asyncio.TimeoutError, LLMError, BadOutput) as e:
@@ -193,6 +231,26 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
         await session.memory.summarize(brain.llm)
 
 
+async def handle_music_ended(ws: WebSocket, session: Session, brain: Brain) -> None:
+    """Hết bài: ghi nhận hết nhạc; nếu nhân vật đang nhảy thì gửi action idle để đứng lại.
+
+    Tạm thời (chờ chủ dự án chốt câu hỏi số 3): gửi một reply bình thường với id do server đặt ("server-1"…).
+    """
+    was_dancing = session.state.posture == "dancing"
+    session.state.music_ended()
+    if not was_dancing:
+        log.info("Nhận music_ended: ghi nhận đã hết nhạc (nhân vật không nhảy, không gửi gì)")
+        return
+    session.server_msgs += 1
+    text = config.settings().get("music", {}).get("ended_text") or "Hết bài rồi nè."
+    out = Reply(id=f"server-{session.server_msgs}", text=text, emotion="happy", action="idle", commands=[])
+    await ws.send_text(out.model_dump_json())
+    session.state.apply("idle", [])
+    write_turn({"id": out.id, "received": "(music_ended)", "sent": out.model_dump(), "outcome": "reply",
+                "tools": [], "llm_calls": [], "fixes": [], "timings": {}}, brain.log_conversation)
+    log.info("Nhận music_ended: gửi %s action idle", out.id)
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
     await ws.accept()
@@ -200,6 +258,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     client = f"{host}:{ws.client.port}" if ws.client else "?"
     brain: Brain = ws.app.state.brain
     sessions: SessionStore = ws.app.state.sessions
+    base_url = public_base_url(ws)
     session = sessions.take(host)
     if session:
         log.info("Kết nối lại từ %s, giữ phiên cũ (%d lượt)", client, len(session.memory.turns))
@@ -224,14 +283,13 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     log.info("user_text %s: %s", msg.id, msg.text[:RAW_LOG_LIMIT])
                 else:
                     log.info("user_text %s", msg.id)
-                await handle_user_text(ws, msg, brain, session)
+                await handle_user_text(ws, msg, brain, session, base_url)
             elif isinstance(msg, Ping):
                 log.info("Nhận ping (tạm thời chưa trả lời)")
             elif isinstance(msg, Interrupt):
                 log.info("Nhận interrupt cho lượt %s (chưa xử lý)", msg.id)
             elif isinstance(msg, MusicEnded):
-                session.state.music_ended()
-                log.info("Nhận music_ended: ghi nhận đã hết nhạc")
+                await handle_music_ended(ws, session, brain)
     except WebSocketDisconnect:
         pass
     finally:

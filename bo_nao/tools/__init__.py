@@ -25,6 +25,14 @@ class TurnContext:
     calls: dict[str, int] = field(default_factory=dict)  # số lần đã gọi từng công cụ
     # Đã đưa nội dung từ internet vào lượt này: khóa mọi công cụ điều khiển (nhạc, thiết bị).
     locked: bool = False
+    # Địa chỉ web của server mà điện thoại tải được (ví dụ http://192.168.1.5:8000), cho url nhạc.
+    base_url: str = ""
+    # Trạng thái nhân vật (đang ngồi/nhảy, đang phát bài gì) để công cụ đọc.
+    state: Any = None
+    # Lệnh do công cụ sinh ra trong lượt này (play_music, stop_music, set_volume) và hành động đi kèm.
+    # Brain gắn chúng vào câu trả lời sau cổng kiểm tra; LLM không tự viết lệnh.
+    commands: list[dict[str, Any]] = field(default_factory=list)
+    action: str | None = None
     _windows: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -50,7 +58,7 @@ class Tool(ABC):
     name: str
     description: str
     parameters: dict[str, Any]  # khuôn tham số (JSON schema) khai báo cho LLM
-    status_state: str  # trạng thái gửi cho Unity trước khi chạy (theo contract.json)
+    status_state: str | None  # trạng thái gửi cho Unity trước khi chạy (theo contract.json); None: không gửi
     prompt_hint: str = ""  # hướng dẫn dùng công cụ, ghép vào phần 5 của lời nhắc hệ thống
     # Từ khóa: chỉ đưa công cụ cho LLM khi câu người dùng có dính tới việc này.
     # Mô hình nhỏ hay gọi công cụ thừa (ví dụ câu chào cũng đi xem thời tiết), nên server lọc trước.

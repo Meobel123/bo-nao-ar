@@ -33,6 +33,7 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 - Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
 - Thời tiết: nhân vật tự lấy từ Open-Meteo (miễn phí, không cần khóa). Nơi mặc định (khi hỏi mà không nói nơi nào) ở `config/location.yaml`, hiện là Thành phố Hồ Chí Minh. Kết quả được nhớ tạm 12 phút cho mỗi nơi.
 - Tra cứu internet: nhân vật tự tra bằng Tavily khi cần tin mới (tin tức, giá cả, kết quả trận đấu…). Cần khóa Tavily: đăng ký miễn phí ở tavily.com (1.000 lượt mỗi tháng, không cần thẻ), dán khóa vào dòng `TAVILY_API_KEY=` trong `.env`. Số lượt đã dùng trong tháng ghi ở `data/search_usage.json`; hết lượt thì nhân vật nói thật là chưa tra được. Danh sách trang bị chặn và các giới hạn nằm ở mục `search` trong `config/settings.yaml`.
+- Nhạc: chép file mp3 vào thư mục `nhac/` (đặt tên kiểu `Tên bài - Tác giả.mp3`). Muốn ghi thể loại, tâm trạng, giấy phép thì sửa `nhac/danh_sach.yaml`. Không tìm thấy bài trong `nhac/` thì nhân vật tìm trên Jamendo (cần `JAMENDO_CLIENT_ID=` trong `.env`, lấy ở devportal.jamendo.com). Điện thoại tải file nhạc qua `http://<địa chỉ máy>:8000/nhac/...`; trang thử tự phát nhạc, có nút "Hết bài" để giả lập Unity báo hết bài.
 - An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
 ## Chạy kiểm thử

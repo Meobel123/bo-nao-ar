@@ -357,10 +357,17 @@ def test_parallel_search_and_lights_in_same_round_is_blocked(tmp_path):
 
 def test_control_tool_works_when_no_search(tmp_path):
     """Đối chứng: không tra internet thì công cụ điều khiển chạy bình thường (khóa chỉ áp dụng lượt đã tra)."""
+    from bo_nao.tools.music import SetVolumeTool
+
+    from bo_nao.llm import LLMResult, ToolCall
+
     lights = FakeLights()
-    llm = FakeLLM([tool_call("turn_on_lights"), reply_json("Bật rồi nha", commands=[{"cmd": "stop_music"}])])
-    r = run(brain_with(llm, make_tool(tmp_path), lights).respond("Bật đèn giúp mình", ShortTermMemory()))
-    assert lights.ran == 1 and r.reply.commands == [{"cmd": "stop_music"}]
+    both = LLMResult(text="", tool_calls=[ToolCall("turn_on_lights", {}, "c1"), ToolCall("set_volume", {"level": 0.4}, "c2")],
+                     raw_content={"role": "model", "parts": []})
+    llm = FakeLLM([both, reply_json("Xong nha")])
+    r = run(brain_with(llm, make_tool(tmp_path), lights, SetVolumeTool()).respond(
+        "Bật đèn rồi vặn nhỏ tiếng giúp mình", ShortTermMemory()))
+    assert lights.ran == 1 and r.reply.commands == [{"cmd": "set_volume", "level": 0.4}]
 
 
 def test_websocket_searching_status_and_no_commands(tmp_path):

@@ -111,10 +111,10 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 
 - Địa chỉ kết nối: `ws://<địa chỉ máy chạy server>:8000/ws`. Cổng đổi được bằng biến `PORT` trong `.env`.
 - `ping`: server ghi nhận vào log, **chưa trả lời**.
-- `interrupt` và `music_ended`: server ghi nhận vào log, chưa làm gì thêm (giai đoạn đầu chưa có lượt chạy lâu để hủy, và chưa có nhạc).
+- `interrupt`: server ghi nhận vào log, chưa làm gì thêm (chưa có lượt chạy lâu để hủy).
 - Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.
 - Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang có nhạc).
-- `music_ended`: server ghi nhận là đã hết nhạc (lượt sau nhân vật sẽ không tiếp tục nhảy), nhưng **chưa tự gửi** `action: idle`, vì hợp đồng chưa nói tin tự gửi không có `id` trông thế nào.
+- `music_ended`: server ghi nhận đã hết nhạc. Nếu nhân vật đang nhảy, server gửi một `reply` bình thường với **`id` do server tự đặt** (`server-1`, `server-2`… đếm theo phiên), câu ngắn (ví dụ "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?"), `action: idle`, `commands: []`. Khuôn tin không đổi; chủ dự án chốt cách khác (câu hỏi số 3) thì sửa lại. Nhân vật không nhảy (ví dụ đang ngồi) thì không gửi gì.
 
 ## Ghi chú cho chủ dự án: thời tiết (Open-Meteo)
 
@@ -125,3 +125,11 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 
 - Khi nhân vật tra internet, server gửi `status` với `state: "searching"` (cùng `id`) ngay trước mỗi lần tra; một câu hỏi có thể có tối đa 2 lần. Hợp đồng không đổi.
 - Lượt nào đã tra internet thì `reply.commands` luôn rỗng (không bật nhạc, không đổi âm lượng, sau này không điều khiển thiết bị), dù nội dung tra được có "ra lệnh" gì đi nữa. Người dùng muốn bật nhạc thì nói ở câu sau.
+
+## Ghi chú cho chủ dự án: phát nhạc
+
+- `play_music.url` là địa chỉ điện thoại tải được: bài tự có trên máy chủ có dạng `http://<địa chỉ mạng của máy>:8000/nhac/<tên file>.mp3` (không bao giờ là localhost); bài Jamendo là địa chỉ truyền phát của Jamendo.
+- `play_music.license` đọc từ dữ liệu từng bài: Jamendo ghi dạng `CC BY-NC-SA 3.0 (đường dẫn giấy phép)`; bài tự có ghi theo `nhac/danh_sach.yaml`, không có thì là "Không rõ giấy phép, chỉ dùng cá nhân". Unity nên hiện tên bài, tác giả (và giấy phép) ở màn hình đang phát để đúng yêu cầu ghi công Creative Commons.
+- Reply có `play_music` luôn kèm một điệu nhảy (`dance_graceful`, `dance_rumba`, `dance_passion`, `hiphop`) theo thể loại, ngẫu nhiên nếu không biết. Reply có `stop_music` kèm `action: idle` nếu nhân vật đang nhảy.
+- Lệnh trong `commands` chỉ do công cụ của server tạo; câu trả lời của AI tự viết lệnh sẽ bị bỏ.
+- Unity cần gửi `{"type": "music_ended"}` khi bài phát hết, để nhân vật thôi nhảy.

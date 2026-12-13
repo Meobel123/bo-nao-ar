@@ -31,6 +31,11 @@
   button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
   .quick { max-width:820px; margin:8px auto 0; display:flex; gap:6px; flex-wrap:wrap; font-size:13px; color:var(--muted); align-items:center; }
   .quick button { font-size:13px; padding:5px 10px; }
+  #player { display:none; position:sticky; top:0; z-index:5; background:#eef7ee; border-bottom:1px solid #cfe5cf; padding:8px 16px; }
+  #player .row { align-items:center; flex-wrap:wrap; }
+  #np { flex:1; font-size:15px; min-width:200px; }
+  #np small { display:block; color:var(--muted); font-size:12px; }
+  #player audio { height:32px; }
 </style>
 </head>
 <body>
@@ -39,6 +44,13 @@
   <span id="conn">Đang kết nối…</span>
   <button id="reconnect">Kết nối lại</button>
 </header>
+<div id="player">
+  <div class="row">
+    <div id="np">🎵 <b id="np-title"></b> · <span id="np-artist"></span><small id="np-license"></small></div>
+    <audio id="audio" controls></audio>
+    <button id="ended">⏭ Hết bài (gửi music_ended)</button>
+  </div>
+</div>
 <main id="log"></main>
 <footer>
   <div class="row">
@@ -116,6 +128,7 @@ function showIncoming(raw) {
             ["", "Lệnh: " + ((m.commands || []).length ? m.commands.map(c => c.cmd).join(", ") : "không có")]]),
       json];
     add("", who, parts);
+    runCommands(m.commands);
   } else if (m.type === "status") {
     add("", who, [tags([["state", "Trạng thái: " + label(STATES, m.state)]]), json]);
   } else if (m.type === "error") {
@@ -124,6 +137,38 @@ function showIncoming(raw) {
     add("", who, [json]);
   }
 }
+
+// ----- Phát nhạc giống Unity: làm theo commands trong reply -----
+const audio = document.getElementById("audio");
+const player = document.getElementById("player");
+
+function runCommands(commands) {
+  for (const c of commands || []) {
+    if (c.cmd === "play_music") {
+      document.getElementById("np-title").textContent = c.title;
+      document.getElementById("np-artist").textContent = c.artist;
+      document.getElementById("np-license").textContent = "Giấy phép: " + c.license;
+      player.style.display = "block";
+      audio.src = c.url;
+      audio.play().catch(err => add("sys", "Trang thử", [el("div", "", "Không phát được nhạc: " + err.message + " · " + c.url)]));
+    } else if (c.cmd === "stop_music") {
+      audio.pause();
+      player.style.display = "none";
+    } else if (c.cmd === "set_volume") {
+      audio.volume = Math.min(1, Math.max(0, c.level));
+    }
+  }
+}
+
+function musicEnded(note) {
+  audio.pause();
+  player.style.display = "none";
+  sendRaw(JSON.stringify({ type: "music_ended" }), note);
+}
+
+audio.addEventListener("ended", () => musicEnded("Trang thử · bài đã phát hết · music_ended"));
+audio.addEventListener("error", () => add("sys", "Trang thử", [el("div", "", "Không tải được file nhạc: " + audio.src)]));
+document.getElementById("ended").onclick = () => musicEnded("Bạn · giả lập hết bài · music_ended");
 
 function sendRaw(raw, note) {
   if (!ws || ws.readyState !== WebSocket.OPEN) { add("sys", "Trang thử", [el("div", "", "Chưa kết nối được tới server.")]); return; }

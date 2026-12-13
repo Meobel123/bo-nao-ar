@@ -298,22 +298,7 @@ def test_sessions_are_separate_per_ip():
     assert store.take("1.1.1.1") is s
 
 
-def test_music_ended_updates_state(client, llm):
-    llm.outputs = [
-        reply_json("Bật nè", "happy", "dance_rumba",
-                   commands=[{"cmd": "play_music", "title": "A", "artist": "B", "url": "https://x", "license": "CC BY"}]),
-        reply_json("Hay ha", "happy", "idle"),
-        reply_json("Hết rồi", "neutral", "idle"),
-    ]
-    with client.websocket_connect("/ws") as ws:
-        say(ws, "t-1", text="bật nhạc đi")
-        expect_status(ws, "t-1")
-        assert ws.receive_json()["action"] == "dance_rumba"
-        say(ws, "t-2", text="bài này hay ghê")
-        expect_turn(ws, "t-2", "Hay ha", "happy", "dance_rumba")  # đang có nhạc: tiếp tục nhảy
-        ws.send_text('{"type": "music_ended"}')
-        say(ws, "t-3", text="ừ")
-        expect_turn(ws, "t-3", "Hết rồi", "neutral", "idle")  # hết nhạc: được đứng lại
+# Kiểm tra music_ended và nhạc: xem tests/test_music.py
 
 
 # ----- Nhật ký từng lượt -----

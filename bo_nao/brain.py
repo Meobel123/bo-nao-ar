@@ -10,11 +10,13 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from bo_nao.contract import CONTRACT
-from bo_nao.gate import BadOutput, GateResult, check_output
+from pydantic import ValidationError
+
+from bo_nao.gate import BadOutput, GateResult, _command_adapter, check_output
 from bo_nao.llm import ChatMessage, LLMClient, LLMError, ToolResult, ToolSpec
 from bo_nao.memory import ShortTermMemory
 from bo_nao.prompt import build_system_prompt, reply_schema, tools_section
-from bo_nao.state import CharacterState
+from bo_nao.state import DANCES, CharacterState
 from bo_nao.tools import Tool, TurnContext
 
 log = logging.getLogger("bo_nao.brain")
@@ -57,13 +59,16 @@ class Brain:
     def tool_specs(self) -> list[ToolSpec]:
         return [ToolSpec(t.name, t.description, t.parameters) for t in self.tools.values()]
 
-    def system_prompt(self, memory: ShortTermMemory) -> str:
+    def system_prompt(self, memory: ShortTermMemory, state: CharacterState | None = None) -> str:
         return build_system_prompt(
             self.persona,
             CONTRACT,
             datetime.now(ZoneInfo(self.tz_name)),
             self.tz_name,
-            tools=tools_section([t.prompt_hint for t in self.tools.values() if t.prompt_hint]),
+            tools=tools_section(
+                [t.prompt_hint for t in self.tools.values() if t.prompt_hint],
+                (state or CharacterState()).describe_music() if any(t.controls for t in self.tools.values()) else "",
+            ),
             conversation_summary=memory.summary,
         )
 
@@ -105,6 +110,44 @@ class Brain:
         )
         return result
 
+    def _apply_tool_effects(
+        self, gated: GateResult, turn: TurnContext, state: CharacterState, tool_log: list[dict[str, Any]], user_text: str
+    ) -> None:
+        """Gắn lệnh do công cụ tạo vào câu trả lời; lệnh LLM tự viết bị bỏ (lệnh chỉ đến từ công cụ)."""
+        reply = gated.reply
+        if turn.locked:
+            # Lượt đã tra internet: không cho ra bất kỳ lệnh nào (nhạc, âm lượng, thiết bị).
+            dropped = reply.commands + turn.commands
+            reply.commands = []
+            if dropped:
+                msg = f"Lượt đã tra internet: bỏ {len(dropped)} lệnh ({', '.join(c['cmd'] for c in dropped)})"
+                log.warning(msg)
+                gated.fixes.append(msg)
+            if reply.action in DANCES and not state.music_playing:
+                reply.action = "idle"
+            return
+        if reply.commands:
+            gated.fixes.append(f"Bỏ {len(reply.commands)} lệnh LLM tự viết (lệnh chỉ được tạo bằng công cụ)")
+        try:
+            reply.commands = [_command_adapter.validate_python(c).model_dump() for c in turn.commands]
+        except ValidationError as e:  # không xảy ra nếu công cụ viết đúng; phòng hờ
+            log.error("Lệnh công cụ sai khuôn: %s", e.errors()[0].get("msg", ""))
+            gated.fixes.append("Lệnh công cụ sai khuôn, bỏ")
+            reply.commands = []
+        cmds = {c["cmd"] for c in reply.commands}
+        if "play_music" in cmds and turn.action in DANCES:
+            if reply.action != turn.action:
+                gated.fixes.append(f"Có nhạc: nhảy {turn.action} theo thể loại")
+            reply.action = turn.action
+        elif "stop_music" in cmds and (state.posture == "dancing" or reply.action in DANCES):
+            if reply.action != "idle":
+                gated.fixes.append("Dừng nhạc: về idle")
+            reply.action = "idle"
+        play_failed = any(t["name"] == "play_music" and not t.get("ok") and not t.get("refused") for t in tool_log)
+        if play_failed and reply.action in DANCES and not state.music_playing:
+            gated.fixes.append("Không bật được nhạc: không nhảy")
+            reply.action = "idle"
+
     async def respond(
         self,
         user_text: str,
@@ -112,6 +155,7 @@ class Brain:
         state: CharacterState | None = None,
         trace: dict[str, Any] | None = None,
         on_status: StatusCallback = _no_status,
+        base_url: str = "",
     ) -> GateResult:
         """Trả về câu trả lời đã qua cổng kiểm tra. Ném LLMError hoặc BadOutput nếu thất bại.
 
@@ -123,13 +167,14 @@ class Brain:
         calls: list[dict[str, Any]] = trace.setdefault("llm_calls", [])
         tool_log: list[dict[str, Any]] = trace.setdefault("tools", [])
 
-        system = self.system_prompt(memory)
+        system = self.system_prompt(memory, state)
         messages = memory.messages_with(user_text)
-        turn = TurnContext(turn_timeout=TURN_TIMEOUT)
+        turn = TurnContext(turn_timeout=TURN_TIMEOUT, base_url=base_url, state=state)
         # Chỉ đưa công cụ dính tới câu này (mô hình nhỏ hay gọi công cụ thừa, ví dụ câu chào cũng xem thời tiết).
         offered = [t for t in self.tools.values() if t.wanted(user_text, t.name in memory.last_tools)]
         trace["tools_offered"] = [t.name for t in offered]
         tool_rounds = 0
+        last_round: list[str] = []  # tên công cụ đã gọi ở vòng trước
         bad_outputs = 0
         while True:
             # Khai báo: công cụ đã đưa, trừ công cụ điều khiển chưa gọi khi đã khóa
@@ -140,6 +185,9 @@ class Brain:
                 bool(callable_now)
                 and tool_rounds < MAX_TOOL_ROUNDS
                 and (tool_rounds == 0 or turn.elapsed() < TOOL_CUTOFF_SECONDS)
+                # Chỉ cho vòng tiếp theo khi vòng trước có công cụ được gọi nhiều lần (tra cứu: tra lại cho rõ).
+                # Công cụ khác (thời tiết, nhạc) chạy một lần là đủ; mô hình nhỏ hay gọi lặp vô ích.
+                and (tool_rounds == 0 or any(n in self.tools and self.tools[n].max_calls_per_turn > 1 for n in last_round))
             )
             use_tools = [ToolSpec(t.name, t.description, t.parameters) for t in declared] or None
             call: dict[str, Any] = {"attempt": len(calls) + 1}
@@ -161,6 +209,7 @@ class Brain:
             # Mô hình muốn gọi công cụ.
             if result.tool_calls and can_call:
                 tool_rounds += 1
+                last_round = [c.name for c in result.tool_calls]
                 call["tool_calls"] = [{"name": c.name, "args": c.args} for c in result.tool_calls]
                 # KHÓA BẰNG CODE: vòng này có tra internet thì khóa công cụ điều khiển TRƯỚC khi chạy bất cứ gì,
                 # kể cả khi mô hình gọi song song "tra cứu" và "bật đèn".
@@ -172,7 +221,7 @@ class Brain:
                     turn.locked = True
                     trace["locked"] = True
                 runnable = [c for c in result.tool_calls if self._refusal(c.name, turn) is None]
-                states = {self.tools[c.name].status_state for c in runnable}
+                states = {self.tools[c.name].status_state for c in runnable if self.tools[c.name].status_state}
                 for st in sorted(states):
                     await on_status(st)
                 outputs = []
@@ -226,12 +275,7 @@ class Brain:
                 gated.fixes.append(msg)
                 gated.reply.text = TOOL_FAILED_TEXT
                 gated.reply.emotion = "sad"
-            # Lượt đã tra internet: không cho ra bất kỳ lệnh nào (nhạc, âm lượng, thiết bị).
-            if turn.locked and gated.reply.commands:
-                msg = f"Lượt đã tra internet: bỏ {len(gated.reply.commands)} lệnh ({', '.join(c['cmd'] for c in gated.reply.commands)})"
-                log.warning(msg)
-                gated.fixes.append(msg)
-                gated.reply.commands = []
+            self._apply_tool_effects(gated, turn, state, tool_log, user_text)
             trace["fixes"] = gated.fixes
             memory.last_tools = {t["name"] for t in tool_log if not t.get("refused")}
             return gated

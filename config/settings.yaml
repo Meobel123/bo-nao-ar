@@ -73,5 +73,47 @@ search:
     - 4chan.org
     - 8kun.top
 
+music:
+  # Công cụ 3: phát nhạc. Tìm trong thư mục nhac/ trước, không thấy thì tìm trên Jamendo.
+  # Thông tin từng bài nhạc tự có (tác giả, thể loại, giấy phép) ghi ở nhac/danh_sach.yaml.
+  folder: nhac
+  # Đường dẫn web để điện thoại tải file trong nhac/, ví dụ http://192.168.1.5:8000/nhac/ten-bai.mp3
+  url_path: /nhac
+  # Để trống: server tự lấy địa chỉ mạng của máy (không dùng localhost).
+  # Điền nếu muốn ép một địa chỉ, ví dụ http://192.168.1.5:8000
+  public_base_url: ""
+  # Giấy phép ghi cho bài tự có khi danh_sach.yaml không nói gì.
+  default_license: "Không rõ giấy phép, chỉ dùng cá nhân"
+  jamendo:
+    # Tài liệu: https://developer.jamendo.com/v3.0/tracks (đọc ngày 2026-12-13).
+    api_base: https://api.jamendo.com/v3.0
+    # Tên biến trong .env chứa client ID của Jamendo.
+    client_id_env: JAMENDO_CLIENT_ID
+    timeout_seconds: 5
+  # Câu nhân vật nói khi Unity báo hết bài (music_ended).
+  ended_text: "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?"
+  # Từ tâm trạng người dùng hay nói → thẻ nhạc để tìm (Jamendo dùng thẻ tiếng Anh).
+  moods:
+    nhẹ nhàng: [relaxing, calm, chillout, acoustic, piano, lounge]
+    thư giãn: [relaxing, calm, chillout, ambient, lounge]
+    êm dịu: [relaxing, calm, acoustic, piano]
+    sôi động: [energetic, dance, pop, electronic, party, upbeat]
+    vui: [happy, upbeat, pop]
+    buồn: [sad, melancholic, ballad]
+    lãng mạn: [romantic, love, ballad]
+    hip hop: [hiphop, rap]
+    rap: [hiphop, rap]
+    rock: [rock]
+    jazz: [jazz]
+    cổ điển: [classical]
+    piano: [piano]
+  # Thể loại → điệu nhảy (một trong dance_graceful, dance_rumba, dance_passion, hiphop).
+  # Không khớp thể loại nào thì chọn ngẫu nhiên.
+  dance_by_genre:
+    hiphop: [hiphop, rap, trap, rnb, "r&b", urban, funk]
+    dance_rumba: [latin, rumba, salsa, bachata, reggaeton, cumbia, bossanova, tropical, reggae]
+    dance_passion: [rock, metal, electronic, edm, dance, house, techno, tango, flamenco, punk, disco]
+    dance_graceful: [classical, ballad, acoustic, jazz, lounge, ambient, piano, folk, waltz, chillout, relaxing, soundtrack]
+
 # Múi giờ dùng để báo ngày giờ hiện tại cho LLM.
 timezone: Asia/Ho_Chi_Minh
