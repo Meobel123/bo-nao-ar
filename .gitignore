@@ -15,3 +15,6 @@ nhac/
 # File rác của hệ điều hành và IDE
 .DS_Store
 .idea/
+
+# Mô hình nghe và giọng đọc (tải bằng: uv run python -m bo_nao.giong tai)
+mo_hinh/

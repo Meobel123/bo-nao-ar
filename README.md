@@ -40,6 +40,13 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
   uv run python -m bo_nao.ky_uc
   ```
 
+- Nghe và nói bằng giọng (tùy chọn): tải mô hình một lần (khoảng 1,2 GB, lưu ở `mo_hinh/`, không lên git). Giọng đọc mặc định là VieNeu, giọng nữ "Thục Đoan"; đổi giọng hoặc đổi sang Piper ở mục `voice` trong `config/settings.yaml`:
+
+  ```bash
+  uv run python -m bo_nao.giong tai
+  ```
+
+  Rồi khởi động lại server. Trên trang thử: bấm "🎤 Nói", nói một câu, bấm "⏹ Dừng"; tích "🔊 Đọc thành tiếng" để nghe nhân vật đọc câu trả lời. Micro chỉ dùng được khi mở trang bằng `http://localhost:8000` (trình duyệt chặn micro ở địa chỉ mạng không có https). Unity dùng được qua `POST /nghe` và `POST /noi`, xem `PROTOCOL.md`.
 - An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
 ## Chạy kiểm thử

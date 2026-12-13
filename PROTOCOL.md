@@ -133,3 +133,32 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 - Reply có `play_music` luôn kèm một điệu nhảy (`dance_graceful`, `dance_rumba`, `dance_passion`, `hiphop`) theo thể loại, ngẫu nhiên nếu không biết. Reply có `stop_music` kèm `action: idle` nếu nhân vật đang nhảy.
 - Lệnh trong `commands` chỉ do công cụ của server tạo; câu trả lời của AI tự viết lệnh sẽ bị bỏ.
 - Unity cần gửi `{"type": "music_ended"}` khi bài phát hết, để nhân vật thôi nhảy.
+
+## Nghe và nói (tùy chọn, thêm ngày 2026-12-13)
+
+Phần **thêm mới**, không đổi gì trong tin WebSocket. Unity không dùng thì mọi thứ vẫn chạy như cũ. Hai đường web nằm cùng địa chỉ và cổng với server (`http://<địa chỉ máy>:8000`), mô hình chạy ngay trên máy chủ, không gửi giọng nói ra internet.
+
+**`POST /nghe`**: giọng nói thành chữ (whisper.cpp, mô hình large-v3-turbo).
+- Thân: file WAV 16 bit PCM, một hoặc hai kênh, tần số bất kỳ (nên dùng 16000 Hz mono cho nhẹ). Header `Content-Type: audio/wav`.
+- Giới hạn: tối đa 30 giây và 3 MB.
+- Trả về `200` với `{"text": "hôm nay trời thế nào", "seconds": 2.4}`. `text` rỗng nghĩa là không nghe được gì (im lặng, tiếng ồn); khi đó Unity nên bảo người dùng nói lại, không gửi `user_text` rỗng.
+- Unity nhận chữ rồi gửi qua WebSocket như `user_text` bình thường.
+
+**`POST /noi`**: chữ thành giọng đọc. Mặc định là VieNeu-TTS v3 Turbo, giọng nữ "Thục Đoan" (miền Nam); có thể đổi sang Piper bằng `tts_engine` trong `config/settings.yaml`.
+- Thân: `{"text": "câu cần đọc"}` (tối đa 300 ký tự, thường là `text` của `reply`).
+- Trả về `200`, `Content-Type: audio/wav` (16 bit mono). Tần số lấy mẫu đọc trong phần đầu file WAV: 48000 Hz với VieNeu, 22050 Hz với Piper; Unity nên đọc theo phần đầu file, đừng giả định một con số.
+- Thời gian: khoảng 0,4 đến 1 giây mỗi câu với VieNeu (máy Apple M4), 0,1 đến 0,3 giây với Piper.
+- Server tự đổi ký hiệu khó đọc ("31°C" thành "31 độ C") và bỏ địa chỉ web trước khi đọc.
+
+**Lỗi** (cả hai đường): mã HTTP kèm `{"error": "<mã>", "text": "<câu tiếng Việt>"}`.
+
+| Mã | HTTP | Nghĩa |
+|---|---|---|
+| `bad_audio` | 400 | Không phải WAV 16 bit đọc được |
+| `bad_text` | 400 | Thiếu chữ, chữ rỗng hoặc quá 300 ký tự |
+| `too_long` | 413 | Ghi âm quá 30 giây hoặc quá 3 MB |
+| `voice_off` | 503 | Phần nghe, nói đang tắt hoặc chưa tải mô hình |
+
+**Giấy phép:** VieNeu-TTS (thư viện `vieneu` và mô hình v3 Turbo) dùng Apache-2.0, được dùng cả thương mại; trang mô hình không ghi giấy phép của bộ dữ liệu huấn luyện và nguồn các giọng có sẵn, nên nếu bán sản phẩm thì nên hỏi tác giả (pnnbao97/VieNeu-TTS) trước. Giọng Piper vais1000 huấn luyện từ dữ liệu VAIS-1000 theo giấy phép CC BY 4.0 (dùng được, kể cả thương mại, nhưng phải ghi công nguồn dữ liệu); mô hình whisper dùng giấy phép MIT; thư viện `piper-tts` (bản 1.9) dùng **GPL-3.0**. Dùng cá nhân thì không sao; nếu sau này phân phối hoặc bán phần mềm có kèm Piper thì cần xem lại giấy phép này.
+
+**Cần báo chủ dự án:** hai đường mới này là tùy chọn; nếu Unity muốn dùng thì ghi âm ra WAV, gọi `/nghe`, và gọi `/noi` với `text` của mỗi `reply` rồi phát file nhận về.

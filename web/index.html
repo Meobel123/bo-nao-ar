@@ -36,6 +36,8 @@
   #np { flex:1; font-size:15px; min-width:200px; }
   #np small { display:block; color:var(--muted); font-size:12px; }
   #player audio { height:32px; }
+  #mic.rec { background:#d9534f; color:#fff; border-color:#d9534f; }
+  .quick label { display:flex; gap:4px; align-items:center; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -55,6 +57,7 @@
 <footer>
   <div class="row">
     <input id="text" placeholder="Gõ câu muốn nói rồi bấm Enter…" autocomplete="off">
+    <button id="mic" title="Bấm để nói, bấm lần nữa để dừng">🎤 Nói</button>
     <button id="send" class="primary">Gửi</button>
   </div>
   <div class="quick">
@@ -64,6 +67,8 @@
     <button data-raw='{"type": "music_ended"}'>music_ended</button>
     <button data-raw='đây không phải JSON'>tin sai khuôn</button>
     <button data-raw='{"type": "loai_la"}'>loại tin lạ</button>
+    <label><input type="checkbox" id="speakOn"> 🔊 Đọc thành tiếng</label>
+    <span id="micNote"></span>
   </div>
 </footer>
 <script>
@@ -129,6 +134,7 @@ function showIncoming(raw) {
       json];
     add("", who, parts);
     runCommands(m.commands);
+    speakReply(m.text);
   } else if (m.type === "status") {
     add("", who, [tags([["state", "Trạng thái: " + label(STATES, m.state)]]), json]);
   } else if (m.type === "error") {
@@ -186,6 +192,84 @@ function sendText() {
   ws.send(msg);
   add("user", `Bạn · user_text · id ${lastId}`, [el("div", "text", text), el("pre", "", msg)]);
   textEl.value = "";
+}
+
+// ----- Nghe và nói: ghi âm gửi POST /nghe, đọc câu trả lời bằng POST /noi -----
+const micBtn = document.getElementById("mic");
+const speakOn = document.getElementById("speakOn");
+const voiceAudio = new Audio();
+let rec = null;  // { ctx, stream, node, chunks, rate, timer }
+
+if (!window.isSecureContext || !navigator.mediaDevices) {
+  document.getElementById("micNote").textContent = "· Micro chỉ dùng được khi mở trang bằng http://localhost";
+  micBtn.disabled = true;
+}
+
+function info(text) { add("sys", "Trang thử", [el("div", "", text)]); }
+
+async function startRec() {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch (err) { info("Không mở được micro: " + err.message); return; }
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  node.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(node); node.connect(ctx.destination);
+  rec = { ctx, stream, node, chunks, rate: ctx.sampleRate, timer: setTimeout(stopRec, 30000) };
+  micBtn.textContent = "⏹ Dừng"; micBtn.classList.add("rec");
+}
+
+function toWav16k(chunks, rate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(total);
+  let off = 0; for (const c of chunks) { all.set(c, off); off += c.length; }
+  const n = Math.floor(total * 16000 / rate);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const x = i * rate / 16000, j = Math.floor(x), f = x - j;
+    const s = (all[j] || 0) * (1 - f) + (all[j + 1] || 0) * f;
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function stopRec() {
+  if (!rec) return;
+  const r = rec; rec = null;
+  clearTimeout(r.timer);
+  r.node.disconnect(); r.stream.getTracks().forEach(t => t.stop()); await r.ctx.close();
+  micBtn.textContent = "… Đang nghe"; micBtn.classList.remove("rec"); micBtn.disabled = true;
+  try {
+    const res = await fetch("/nghe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: toWav16k(r.chunks, r.rate) });
+    const data = await res.json();
+    if (!res.ok) info("Nghe lỗi (" + data.error + "): " + data.text);
+    else if (!data.text) info("Không nghe được gì, bạn nói lại nhé.");
+    else { textEl.value = data.text; sendText(); }
+  } catch (err) { info("Nghe lỗi: " + err.message); }
+  micBtn.textContent = "🎤 Nói"; micBtn.disabled = false;
+}
+
+micBtn.onclick = () => (rec ? stopRec() : startRec());
+
+async function speakReply(text) {
+  if (!speakOn.checked || !text) return;
+  try {
+    const res = await fetch("/noi", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    if (!res.ok) { const d = await res.json(); info("Đọc lỗi (" + d.error + "): " + d.text); return; }
+    const url = URL.createObjectURL(await res.blob());
+    const musicVol = audio.volume;
+    audio.volume = musicVol * 0.3;  // nhân vật nói thì nhạc nhỏ lại
+    voiceAudio.onended = voiceAudio.onerror = () => { audio.volume = musicVol; URL.revokeObjectURL(url); };
+    voiceAudio.src = url;
+    await voiceAudio.play();
+  } catch (err) { info("Đọc lỗi: " + err.message); }
 }
 
 function connect() {

@@ -34,6 +34,41 @@ long_term_memory:
   # Giữ tối đa bấy nhiêu ký ức; quá thì bỏ cái cũ nhất (trừ tên).
   max_total: 200
 
+voice:
+  # Nghe và nói bằng giọng (tùy chọn). Hai đường web: POST /nghe (WAV → chữ), POST /noi (chữ → WAV).
+  # Tải mô hình một lần: uv run python -m bo_nao.giong tai
+  enabled: true
+  # Nghe: whisper.cpp, mô hình large-v3-turbo bản nén (khoảng 550 MB).
+  stt_model: mo_hinh/ggml-large-v3-turbo-q5_0.bin
+  language: vi
+  threads: 4
+  # Giới hạn mỗi lần gửi ghi âm.
+  max_seconds: 30
+  max_upload_mb: 3
+  # Âm lượng trung bình dưới mức này coi là im lặng: trả chữ rỗng, không đưa cho whisper.
+  silence_rms: 0.005
+  # Câu whisper hay tự bịa khi chỉ có tiếng ồn: gặp thì coi như không nghe được gì.
+  hallucinations:
+    - Hẹn gặp lại các bạn trong những video tiếp theo
+    - Cảm ơn các bạn đã theo dõi
+    - Cảm ơn các bạn đã xem video
+    - Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn
+    - Thank you for watching
+  # Bộ đọc: vieneu (tự nhiên hơn, 48 kHz, khoảng 1 giây mỗi câu) hoặc piper (nhanh, 0,2 giây mỗi câu).
+  tts_engine: vieneu
+  vieneu:
+    # Giọng có sẵn của VieNeu-TTS v3 Turbo (người dùng chọn ngày 2026-12-13: Thục Đoan, nữ, miền Nam, kể chuyện).
+    # Giọng nữ khác: Kim Thanh, Mỹ Duyên, Thùy Dung, Trúc Ly, Ngọc Huyền, Mai Anh, Ngọc Trân, Ngọc Linh, Đoan Trang, Quỳnh Anh.
+    voice: Thục Đoan
+    # Độ biến hóa khi đọc (thấp: đều hơn; cao: nhiều cảm xúc hơn nhưng dễ đọc lạ).
+    temperature: 0.8
+    cache_dir: mo_hinh/hf_cache
+  # Piper (dùng khi tts_engine: piper): giọng vi_VN vais1000. speed lớn hơn 1 là đọc nhanh hơn.
+  tts_voice: mo_hinh/vi_VN-vais1000-medium.onnx
+  speed: 1.0
+  # Câu dài nhất được đọc (bằng giới hạn câu trả lời trong contract.json).
+  max_chars: 300
+
 session:
   # Rớt mạng rồi nối lại trong bấy nhiêu giây thì vẫn giữ lịch sử và trạng thái nhân vật.
   resume_seconds: 300

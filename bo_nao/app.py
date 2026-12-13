@@ -11,10 +11,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from bo_nao import config
+from bo_nao.giong import VoiceError, make_voice_service
 from bo_nao.ky_uc import make_store
 from bo_nao.brain import Brain
 from bo_nao.contract import (
@@ -143,7 +144,16 @@ async def lifespan(app: FastAPI):
     if getattr(app.state, "sessions", None) is None:
         app.state.sessions = SessionStore(s.get("session", {}).get("resume_seconds", 300))
         sessions_created = True
+    voice_created = False
+    if getattr(app.state, "voice", None) is None:
+        app.state.voice = make_voice_service(s.get("voice", {}))
+        voice_created = app.state.voice is not None
+        if voice_created and os.environ.get("BO_NAO_VOICE_PRELOAD", "1") != "0":
+            # Nạp mô hình nghe, đọc ở luồng riêng: server nhận kết nối ngay, không phải chờ.
+            asyncio.create_task(asyncio.to_thread(app.state.voice.preload))
     yield
+    if voice_created:
+        app.state.voice = None
     if created:
         await app.state.brain.llm.aclose()
         for t in app.state.brain.tools.values():
@@ -156,6 +166,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Bộ não AR", lifespan=lifespan)
 app.state.brain = None
 app.state.sessions = None
+app.state.voice = None
 
 
 @app.get("/")
@@ -171,6 +182,54 @@ def music_file(name: str) -> FileResponse:
     if path.parent != folder or path.suffix.lower() != ".mp3" or not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="audio/mpeg")
+
+
+def voice_error(e: VoiceError) -> JSONResponse:
+    return JSONResponse({"error": e.code, "text": e.text}, status_code=e.status)
+
+
+@app.post("/nghe")
+async def listen(request: Request) -> JSONResponse:
+    """Nghe: thân là file WAV 16 bit; trả {"text", "seconds"}. Chữ rỗng là không nghe được gì."""
+    voice = request.app.state.voice
+    t0 = time.monotonic()
+    try:
+        if voice is None:
+            raise VoiceError("voice_off", "Phần nghe và nói đang tắt.")
+        body = await request.body()
+        text, seconds = await voice.listen(body)
+    except VoiceError as e:
+        log.warning("Nghe lỗi (%s): %s", e.code, e.text)
+        return voice_error(e)
+    took = time.monotonic() - t0
+    brain = request.app.state.brain
+    if brain is not None and not brain.log_conversation:
+        log.info("Nghe %.1f giây ghi âm trong %.1f giây (%d ký tự)", seconds, took, len(text))
+    else:
+        log.info("Nghe %.1f giây ghi âm trong %.1f giây: %s", seconds, took, text)
+    return JSONResponse({"text": text, "seconds": round(seconds, 2)})
+
+
+@app.post("/noi")
+async def speak(request: Request) -> Response:
+    """Nói: thân {"text": "..."}; trả file WAV."""
+    voice = request.app.state.voice
+    t0 = time.monotonic()
+    try:
+        if voice is None:
+            raise VoiceError("voice_off", "Phần nghe và nói đang tắt.")
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+            raise VoiceError("bad_text", 'Cần gửi {"text": "câu cần đọc"}.')
+        wav = await voice.speak(data["text"])
+    except VoiceError as e:
+        log.warning("Đọc lỗi (%s): %s", e.code, e.text)
+        return voice_error(e)
+    log.info("Đọc %d ký tự trong %.1f giây", len(data["text"]), time.monotonic() - t0)
+    return Response(wav, media_type="audio/wav")
 
 
 def lan_ip() -> str:
