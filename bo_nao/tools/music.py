@@ -389,3 +389,8 @@ def music_folder(cfg: dict[str, Any]) -> Path:
 def is_local_host(host: str) -> bool:
     h = (urlparse(f"//{host}").hostname or "").lower()
     return h in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "") or h.startswith("127.")
+
+
+def make_tools(env) -> list[Tool]:
+    """Cắm vào server (xem bo_nao/tools/registry.py)."""
+    return make_music_tools(env.settings["music"])

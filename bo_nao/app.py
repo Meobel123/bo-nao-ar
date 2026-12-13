@@ -16,7 +16,6 @@ from fastapi.responses import FileResponse
 
 from bo_nao import config
 from bo_nao.ky_uc import make_store
-from bo_nao.tools.forget import ForgetMemoryTool
 from bo_nao.brain import Brain
 from bo_nao.contract import (
     CONTRACT,
@@ -35,9 +34,8 @@ from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import setup_logging, write_turn
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import CharacterState
-from bo_nao.tools.music import is_local_host, make_music_tools, music_folder
-from bo_nao.tools.search import make_search_tool
-from bo_nao.tools.weather import WeatherService, WeatherTool
+from bo_nao.tools.music import is_local_host, music_folder
+from bo_nao.tools.registry import ToolEnv, make_tools
 
 setup_logging()
 log = logging.getLogger("bo_nao.ws")
@@ -134,12 +132,7 @@ async def lifespan(app: FastAPI):
             config.persona(),
             tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"),
             log_conversation=s.get("logging", {}).get("log_conversation", True),
-            tools=[
-                WeatherTool(WeatherService(config.location())),
-                make_search_tool(s["search"], s.get("timezone", "Asia/Ho_Chi_Minh")),
-                *make_music_tools(s["music"]),
-                ForgetMemoryTool(store),
-            ],
+            tools=make_tools(ToolEnv(s, tz, store)),
             memories=store,
             memory_cfg=ltm,
         )

@@ -30,8 +30,7 @@ from bo_nao.gate import BadOutput
 from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import log_dir
 from bo_nao.memory import ShortTermMemory
-from bo_nao.tools.search import make_search_tool
-from bo_nao.tools.weather import WeatherService, WeatherTool
+from bo_nao.tools.registry import ToolEnv, make_tools
 
 DEFAULT_FILE = PROJECT_DIR / "tests" / "cau_thu_20.txt"
 TURN_TIMEOUT = CONTRACT["limits"]["reply_timeout_seconds"]
@@ -173,10 +172,8 @@ def main(argv: list[str] | None = None) -> None:
 
     async def go() -> list[Result]:
         llm = make_llm_client(llm_cfg)
-        tools = [
-            WeatherTool(WeatherService(config.location())),
-            make_search_tool(s["search"], s.get("timezone", "Asia/Ho_Chi_Minh")),
-        ]
+        # Không dùng bộ nhớ dài hạn khi chạy thử, để không ghi ký ức giả vào data/.
+        tools = make_tools(ToolEnv(s, s.get("timezone", "Asia/Ho_Chi_Minh")))
         try:
             brain = Brain(llm, config.persona(), tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"), tools=tools)
             return await run_all(brain, questions, args.cho)

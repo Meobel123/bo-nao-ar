@@ -65,3 +65,8 @@ class ForgetMemoryTool(Tool):
             memory.turns = [t for t in memory.turns if not about_it(t)]
             memory.unextracted = [t for t in memory.unextracted if not about_it(t)]
         return {"da_xoa": deleted, "ghi_chu": "Đã quên, từ nay không nhớ chuyện này nữa. Đừng nhắc lại nội dung."}
+
+
+def make_tools(env) -> list[Tool]:
+    """Cắm vào server (xem bo_nao/tools/registry.py). Chỉ có khi dùng bộ nhớ dài hạn."""
+    return [ForgetMemoryTool(env.memory_store)] if env.memory_store is not None else []

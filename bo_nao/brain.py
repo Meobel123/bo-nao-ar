@@ -83,7 +83,8 @@ class Brain:
             self.tz_name,
             tools=tools_section(
                 [t.prompt_hint for t in self.tools.values() if t.prompt_hint],
-                (state or CharacterState()).describe_music() if any(t.controls for t in self.tools.values()) else "",
+                (state or CharacterState()).describe_music() if "play_music" in self.tools else "",
+                set(self.tools),
             ),
             memories=self.memory_section(memory, user_text),
             conversation_summary=memory.summary,

@@ -311,3 +311,10 @@ class WeatherTool(Tool):
 
     async def aclose(self) -> None:
         await self.service.aclose()
+
+
+def make_tools(env) -> list[Tool]:
+    """Cắm vào server (xem bo_nao/tools/registry.py)."""
+    from bo_nao import config
+
+    return [WeatherTool(WeatherService(config.location()))]

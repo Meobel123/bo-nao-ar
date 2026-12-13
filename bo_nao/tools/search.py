@@ -365,3 +365,8 @@ def make_search_tool(
         tz_name,
     )
     return WebSearchTool(cfg, client, usage)
+
+
+def make_tools(env) -> list[Tool]:
+    """Cắm vào server (xem bo_nao/tools/registry.py)."""
+    return [make_search_tool(env.settings["search"], env.tz_name)]
