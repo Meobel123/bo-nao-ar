@@ -66,7 +66,19 @@ class GateResult:
     fixes: list[str] = field(default_factory=list)  # những gì cổng đã sửa, để ghi log
 
 
+def speakable_units(text: str) -> str:
+    """Đổi ký hiệu khó đọc thành chữ: '31°C' → '31 độ C', '60%' → '60 phần trăm'."""
+    text = re.sub(r"\s*°\s*C\b", " độ C", text)
+    text = re.sub(r"\s*°\s*F\b", " độ F", text)
+    text = re.sub(r"\s*°", " độ", text)
+    text = re.sub(r"(\d)\s*%", r"\1 phần trăm", text)
+    text = text.replace("%", " phần trăm")
+    text = re.sub(r"(\d)\s*km/h\b", r"\1 ki lô mét mỗi giờ", text)
+    return text
+
+
 def clean_text(text: str, max_chars: int = REPLY_MAX_CHARS) -> str:
+    text = speakable_units(text)
     text = _URL.sub("", text)
     text = _EMOJI.sub("", text)
     text = _MARKDOWN.sub("", text)

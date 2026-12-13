@@ -31,6 +31,7 @@ class ShortTermMemory:
     keep_recent_turns: int = 10
     turns: list[Turn] = field(default_factory=list)
     summary: str = ""
+    last_tools: set[str] = field(default_factory=set)  # công cụ đã dùng ở lượt trước (để nhận câu hỏi nối tiếp)
 
     def __post_init__(self) -> None:
         if not 0 < self.keep_recent_turns < self.max_turns:

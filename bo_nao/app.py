@@ -31,6 +31,7 @@ from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import setup_logging, write_turn
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import CharacterState
+from bo_nao.tools.weather import WeatherService, WeatherTool
 
 setup_logging()
 log = logging.getLogger("bo_nao.ws")
@@ -106,9 +107,11 @@ async def lifespan(app: FastAPI):
             config.persona(),
             tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"),
             log_conversation=s.get("logging", {}).get("log_conversation", True),
+            tools=[WeatherTool(WeatherService(config.location()))],
         )
         created = True
-        log.info("Dùng LLM %s / %s", s["llm"]["provider"], s["llm"]["model"])
+        log.info("Dùng LLM %s / %s, công cụ: %s", s["llm"]["provider"], s["llm"]["model"],
+                 ", ".join(app.state.brain.tools))
     sessions_created = False
     if getattr(app.state, "sessions", None) is None:
         app.state.sessions = SessionStore(s.get("session", {}).get("resume_seconds", 300))
@@ -116,6 +119,8 @@ async def lifespan(app: FastAPI):
     yield
     if created:
         await app.state.brain.llm.aclose()
+        for t in app.state.brain.tools.values():
+            await t.aclose()
         app.state.brain = None
     if sessions_created:
         app.state.sessions = None
@@ -146,10 +151,16 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
     trace: dict[str, Any] = {"id": msg.id, "received": msg.text, "state_before": session.state.posture}
     trace["timings"] = {"status_ms": round((time.monotonic() - t0) * 1000, 1)}
 
+    async def send_status(state: str) -> None:
+        # Ví dụ "checking_weather" ngay trước khi lấy thời tiết.
+        await ws.send_text(Status(id=msg.id, state=state).model_dump_json())
+        trace.setdefault("statuses", []).append(state)
+
     out: Reply | Error
     try:
         gated = await asyncio.wait_for(
-            brain.respond(msg.text, session.memory, session.state, trace), timeout=TURN_TIMEOUT
+            brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status),
+            timeout=TURN_TIMEOUT,
         )
     except (asyncio.TimeoutError, LLMError, BadOutput) as e:
         code = error_code_for(e)

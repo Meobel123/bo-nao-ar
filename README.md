@@ -31,6 +31,7 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 - Log nằm ở `logs/server.log` (nhật ký chạy chung) và `logs/turns.jsonl` (mỗi lượt trò chuyện một dòng: câu nhận được, đầu ra thô của AI, những gì đã sửa, câu gửi đi, thời gian). Muốn không ghi nội dung trò chuyện: đặt `log_conversation: false` trong `config/settings.yaml`. Khóa API không bao giờ được ghi vào log.
 - Cần khóa Gemini trong `.env` (`LLM_API_KEY=`). Tên mô hình và các thiết lập khác ở `config/settings.yaml`; tính cách nhân vật ở `config/persona.yaml`. Sửa xong thì tắt và chạy lại server.
 - Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
+- Thời tiết: nhân vật tự lấy từ Open-Meteo (miễn phí, không cần khóa). Nơi mặc định (khi hỏi mà không nói nơi nào) ở `config/location.yaml`, hiện là Thành phố Hồ Chí Minh. Kết quả được nhớ tạm 12 phút cho mỗi nơi.
 
 ## Chạy kiểm thử
 

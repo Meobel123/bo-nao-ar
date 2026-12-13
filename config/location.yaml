@@ -1,0 +1,15 @@
+# Nơi mặc định khi người dùng hỏi thời tiết mà không nói nơi nào.
+# Tọa độ lấy từ API tìm địa điểm của Open-Meteo ("Ho Chi Minh City").
+default:
+  name: "Thành phố Hồ Chí Minh"
+  country: "Vietnam"
+  latitude: 10.82302
+  longitude: 106.62965
+  timezone: Asia/Ho_Chi_Minh
+  # Các cách gọi khác cũng hiểu là nơi mặc định (viết thường).
+  aliases: ["hồ chí minh", "tp hồ chí minh", "tp. hồ chí minh", "tp hcm", "tp.hcm", "tphcm", "hcm",
+            "sài gòn", "saigon", "ho chi minh city", "ở đây", "chỗ mình", "nhà mình", "ở nhà"]
+weather:
+  cache_minutes: 12        # lưu tạm kết quả 12 phút cho mỗi nơi
+  timeout_seconds: 5       # chờ tối đa 5 giây mỗi lần gọi, lỗi thì thử lại một lần
+  total_budget_seconds: 9  # tổng thời gian tối đa cho một lần lấy thời tiết

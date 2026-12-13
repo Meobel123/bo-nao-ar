@@ -35,3 +35,8 @@ def settings() -> dict[str, Any]:
 @lru_cache
 def persona() -> dict[str, Any]:
     return load_yaml(CONFIG_DIR / "persona.yaml")
+
+
+@lru_cache
+def location() -> dict[str, Any]:
+    return load_yaml(CONFIG_DIR / "location.yaml")

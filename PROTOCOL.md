@@ -115,3 +115,8 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 - Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.
 - Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang có nhạc).
 - `music_ended`: server ghi nhận là đã hết nhạc (lượt sau nhân vật sẽ không tiếp tục nhảy), nhưng **chưa tự gửi** `action: idle`, vì hợp đồng chưa nói tin tự gửi không có `id` trông thế nào.
+
+## Ghi chú cho chủ dự án: thời tiết (Open-Meteo)
+
+- Khi nhân vật đi xem thời tiết, server gửi `status` với `state: "checking_weather"` (cùng `id` với câu hỏi) ngay trước khi gọi Open-Meteo, sau `status: thinking`. Không thêm loại tin mới, hợp đồng không đổi.
+- Dữ liệu thời tiết lấy từ Open-Meteo, giấy phép CC BY 4.0, gói miễn phí chỉ cho mục đích phi thương mại (tối đa 10.000 lần gọi mỗi ngày). **Ứng dụng phải hiện dòng ghi công** ở đâu đó người dùng thấy được (ví dụ màn hình Giới thiệu): "Weather data by Open-Meteo.com" kèm liên kết https://open-meteo.com/ và "Location data based on GeoNames" (dữ liệu tìm địa điểm). Server không thể tự làm việc này vì câu nói của nhân vật không chứa liên kết.

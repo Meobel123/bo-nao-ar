@@ -15,11 +15,17 @@ import pytest  # noqa: E402
 
 from bo_nao import config  # noqa: E402
 from bo_nao.brain import Brain  # noqa: E402
-from bo_nao.llm import ChatMessage, LLMClient, LLMError, LLMResult  # noqa: E402
+from bo_nao.llm import ChatMessage, LLMClient, LLMError, LLMResult, ToolCall  # noqa: E402
 
 
 def reply_json(text="Chào bạn nha!", emotion="happy", action="idle", **extra) -> str:
     return json.dumps({"text": text, "emotion": emotion, "action": action, **extra}, ensure_ascii=False)
+
+
+def tool_call(name="get_weather", **args) -> LLMResult:
+    """Đầu ra giả: mô hình đòi gọi công cụ."""
+    raw = {"role": "model", "parts": [{"functionCall": {"name": name, "args": args, "id": "call-1"}, "thoughtSignature": "SIG"}]}
+    return LLMResult(text="", tool_calls=[ToolCall(name, args, "call-1")], raw_content=raw)
 
 
 class FakeLLM(LLMClient):
@@ -31,11 +37,16 @@ class FakeLLM(LLMClient):
         self.default = default or reply_json()
         self.calls: list[dict[str, Any]] = []
 
-    async def complete(self, system, messages: list[ChatMessage], json_schema=None) -> LLMResult:
-        self.calls.append({"system": system, "messages": list(messages), "schema": json_schema})
+    async def complete(
+        self, system, messages: list[ChatMessage], json_schema=None, tools=None, allow_tool_calls=True
+    ) -> LLMResult:
+        self.calls.append({"system": system, "messages": list(messages), "schema": json_schema,
+                           "tools": tools, "allow_tool_calls": allow_tool_calls})
         item = self.outputs.pop(0) if self.outputs else self.default
         if isinstance(item, LLMError):
             raise item
+        if isinstance(item, LLMResult):
+            return item
         if isinstance(item, (int, float)):
             await asyncio.sleep(item)
             item = self.default

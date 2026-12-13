@@ -30,6 +30,7 @@ from bo_nao.gate import BadOutput
 from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import log_dir
 from bo_nao.memory import ShortTermMemory
+from bo_nao.tools.weather import WeatherService, WeatherTool
 
 DEFAULT_FILE = PROJECT_DIR / "tests" / "cau_thu_20.txt"
 TURN_TIMEOUT = CONTRACT["limits"]["reply_timeout_seconds"]
@@ -171,11 +172,13 @@ def main(argv: list[str] | None = None) -> None:
 
     async def go() -> list[Result]:
         llm = make_llm_client(llm_cfg)
+        weather = WeatherTool(WeatherService(config.location()))
         try:
-            brain = Brain(llm, config.persona(), tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"))
+            brain = Brain(llm, config.persona(), tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"), tools=[weather])
             return await run_all(brain, questions, args.cho)
         finally:
             await llm.aclose()
+            await weather.aclose()
 
     results = asyncio.run(go())
     out_dir = log_dir() / "cau_thu"

@@ -22,15 +22,50 @@ Role = Literal["user", "model"]
 
 
 @dataclass
+class ToolSpec:
+    """Khai báo một công cụ cho LLM."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass
+class ToolCall:
+    name: str
+    args: dict[str, Any]
+    id: str | None = None
+
+
+@dataclass
+class ToolResult:
+    name: str
+    response: dict[str, Any]
+    id: str | None = None
+
+
+@dataclass
 class ChatMessage:
+    """Một tin trong cuộc trò chuyện gửi cho LLM.
+
+    - Tin thường: role + text.
+    - Lượt mô hình đã gọi công cụ: role "model" + raw (nội dung gốc của nhà cung cấp,
+      gửi lại nguyên văn; Gemini 3 bắt buộc vì có thoughtSignature).
+    - Kết quả công cụ: role "user" + tool_results.
+    """
+
     role: Role
-    text: str
+    text: str = ""
+    raw: Any = None
+    tool_results: list[ToolResult] | None = None
 
 
 @dataclass
 class LLMResult:
     text: str
     usage: dict[str, Any] = field(default_factory=dict)
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    raw_content: Any = None  # để gửi lại nguyên văn khi trả kết quả công cụ
 
 
 class LLMError(Exception):
@@ -48,10 +83,15 @@ class LLMClient(ABC):
         system: str,
         messages: list[ChatMessage],
         json_schema: dict[str, Any] | None = None,
+        tools: list[ToolSpec] | None = None,
+        allow_tool_calls: bool = True,
     ) -> LLMResult:
         """Gửi lời nhắc hệ thống và các tin, trả về chữ mô hình viết ra.
 
         Có json_schema thì yêu cầu mô hình trả JSON đúng khuôn đó.
+        Có tools thì mô hình có thể trả về tool_calls (yêu cầu gọi công cụ) thay vì chữ.
+        allow_tool_calls=False: vẫn khai báo công cụ (vì lịch sử có lượt gọi công cụ) nhưng cấm gọi thêm,
+        buộc mô hình trả lời bằng chữ.
         """
 
     async def aclose(self) -> None:
@@ -78,8 +118,27 @@ class GeminiClient(LLMClient):
         self.max_output_tokens = max_output_tokens
         self._http = httpx.AsyncClient(timeout=request_timeout_seconds, transport=transport)
 
+    @staticmethod
+    def _content(m: ChatMessage) -> dict[str, Any]:
+        if m.raw is not None:
+            return m.raw  # nội dung gốc của Gemini, gửi lại nguyên văn (kể cả thoughtSignature)
+        if m.tool_results:
+            parts = []
+            for r in m.tool_results:
+                fr: dict[str, Any] = {"name": r.name, "response": r.response}
+                if r.id:
+                    fr["id"] = r.id
+                parts.append({"functionResponse": fr})
+            return {"role": "user", "parts": parts}
+        return {"role": m.role, "parts": [{"text": m.text}]}
+
     def build_body(
-        self, system: str, messages: list[ChatMessage], json_schema: dict[str, Any] | None
+        self,
+        system: str,
+        messages: list[ChatMessage],
+        json_schema: dict[str, Any] | None,
+        tools: list[ToolSpec] | None = None,
+        allow_tool_calls: bool = True,
     ) -> dict[str, Any]:
         gen: dict[str, Any] = {}
         if self.max_output_tokens:
@@ -89,16 +148,27 @@ class GeminiClient(LLMClient):
         if json_schema is not None:
             gen["responseMimeType"] = "application/json"
             gen["responseJsonSchema"] = json_schema
-        return {
+        body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": m.role, "parts": [{"text": m.text}]} for m in messages],
+            "contents": [self._content(m) for m in messages],
             "generationConfig": gen,
         }
+        if tools:
+            body["tools"] = [
+                {
+                    "functionDeclarations": [
+                        {"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools
+                    ]
+                }
+            ]
+            if not allow_tool_calls:
+                body["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
+        return body
 
-    async def complete(self, system, messages, json_schema=None) -> LLMResult:
+    async def complete(self, system, messages, json_schema=None, tools=None, allow_tool_calls=True) -> LLMResult:
         if not self._api_key:
             raise LLMError("config", "Chưa có khóa API trong .env")
-        body = self.build_body(system, messages, json_schema)
+        body = self.build_body(system, messages, json_schema, tools, allow_tool_calls)
         headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
         for attempt in range(self.rate_limit_retries + 1):
             try:
@@ -125,14 +195,27 @@ class GeminiClient(LLMClient):
         try:
             data = resp.json()
             cand = data["candidates"][0]
-            parts = cand.get("content", {}).get("parts", [])
+            content = cand.get("content", {})
+            parts = content.get("parts", [])
             text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-        except (ValueError, KeyError, IndexError, TypeError) as e:
+            calls = [
+                ToolCall(p["functionCall"]["name"], p["functionCall"].get("args") or {}, p["functionCall"].get("id"))
+                for p in parts
+                if "functionCall" in p
+            ]
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
             raise LLMError("bad_response", f"Không đọc được phản hồi Gemini: {resp.text[:300]}") from e
-        if not text.strip():
+        if not text.strip() and not calls:
             reason = cand.get("finishReason", "?")
             raise LLMError("bad_response", f"Gemini trả về rỗng (finishReason={reason})")
-        return LLMResult(text=text, usage=data.get("usageMetadata", {}))
+        if calls:
+            content = {"role": "model", **content}
+        return LLMResult(
+            text=text,
+            usage=data.get("usageMetadata", {}),
+            tool_calls=calls,
+            raw_content=content if calls else None,
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

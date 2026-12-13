@@ -58,7 +58,10 @@ def write_turn(record: dict[str, Any], log_conversation: bool) -> None:
     if not log_conversation:
         rec["received"] = HIDDEN
         rec["llm_calls"] = [
-            {k: (HIDDEN if k == "raw" else v) for k, v in c.items()} for c in rec.get("llm_calls", [])
+            {k: (HIDDEN if k in ("raw", "tool_calls") else v) for k, v in c.items()} for c in rec.get("llm_calls", [])
+        ]
+        rec["tools"] = [
+            {k: (HIDDEN if k in ("args", "result") else v) for k, v in t.items()} for t in rec.get("tools", [])
         ]
         rec["fixes"] = [HIDDEN] * len(rec.get("fixes", []))
         if isinstance(rec.get("sent"), dict) and "text" in rec["sent"]:
