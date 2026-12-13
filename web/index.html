@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trang thử bộ não AR</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#222; --muted:#666; --line:#ddd; --user:#e8f0fe; --accent:#1a73e8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; flex:1; }
+  #conn { font-size:14px; padding:4px 10px; border-radius:12px; background:#eee; }
+  #conn.ok { background:#d7f5dd; color:#145a24; }
+  #conn.bad { background:#fde2e1; color:#8a1c17; }
+  main { max-width:820px; margin:0 auto; padding:16px; padding-bottom:150px; }
+  .msg { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:10px 0; }
+  .msg.user { background:var(--user); margin-left:15%; }
+  .msg.sys { color:var(--muted); font-size:14px; background:transparent; border-style:dashed; }
+  .who { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .text { font-size:16px; margin:4px 0; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  .tag { font-size:13px; padding:3px 9px; border-radius:12px; background:#f0eee8; border:1px solid var(--line); }
+  .tag.state { background:#fff4d6; }
+  .tag.err { background:#fde2e1; }
+  pre { font-size:12px; background:#f7f7f7; border-radius:6px; padding:6px 8px; margin:6px 0 0; white-space:pre-wrap; word-break:break-all; color:#444; }
+  footer { position:fixed; bottom:0; left:0; right:0; background:var(--card); border-top:1px solid var(--line); padding:10px 16px; }
+  .row { max-width:820px; margin:0 auto; display:flex; gap:8px; }
+  #text { flex:1; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; }
+  button { font-size:15px; padding:9px 14px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .quick { max-width:820px; margin:8px auto 0; display:flex; gap:6px; flex-wrap:wrap; font-size:13px; color:var(--muted); align-items:center; }
+  .quick button { font-size:13px; padding:5px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Trang thử bộ não AR</h1>
+  <span id="conn">Đang kết nối…</span>
+  <button id="reconnect">Kết nối lại</button>
+</header>
+<main id="log"></main>
+<footer>
+  <div class="row">
+    <input id="text" placeholder="Gõ câu muốn nói rồi bấm Enter…" autocomplete="off">
+    <button id="send" class="primary">Gửi</button>
+  </div>
+  <div class="quick">
+    Thử nhanh:
+    <button data-raw='{"type": "ping"}'>ping</button>
+    <button id="interrupt">interrupt</button>
+    <button data-raw='{"type": "music_ended"}'>music_ended</button>
+    <button data-raw='đây không phải JSON'>tin sai khuôn</button>
+    <button data-raw='{"type": "loai_la"}'>loại tin lạ</button>
+  </div>
+</footer>
+<script>
+const EMOTIONS = {
+  neutral: "😐 Bình thường", happy: "😊 Vui", sad: "😢 Buồn",
+  angry: "😠 Bực", surprised: "😮 Bất ngờ", shy: "😳 Ngại",
+};
+const ACTIONS = {
+  idle: "🧍 Đứng yên", think: "🤔 Suy nghĩ", laugh: "😆 Cười", sad: "😞 Buồn bã",
+  sit: "🪑 Ngồi", dance_graceful: "💃 Nhảy uyển chuyển", dance_rumba: "💃 Nhảy rumba",
+  dance_passion: "🔥 Nhảy sôi nổi", hiphop: "🕺 Nhảy hiphop",
+};
+const STATES = {
+  thinking: "Đang suy nghĩ…", checking_weather: "Đang xem thời tiết…",
+  searching: "Đang tra cứu…", controlling_device: "Đang điều khiển thiết bị…",
+};
+
+const logEl = document.getElementById("log");
+const connEl = document.getElementById("conn");
+const textEl = document.getElementById("text");
+let ws = null;
+let counter = 0;
+let lastId = null;
+
+function label(map, value) {
+  return value in map ? `${map[value]} (${value})` : `⚠️ Lạ: ${value}`;
+}
+
+function add(kind, who, parts) {
+  const div = document.createElement("div");
+  div.className = "msg " + kind;
+  const w = document.createElement("div");
+  w.className = "who";
+  w.textContent = who;
+  div.appendChild(w);
+  for (const p of parts) div.appendChild(p);
+  logEl.appendChild(div);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.textContent = text;
+  return e;
+}
+
+function tags(list) {
+  const t = el("div", "tags", "");
+  for (const [cls, text] of list) t.appendChild(el("span", "tag " + cls, text));
+  return t;
+}
+
+function showIncoming(raw) {
+  let m;
+  try { m = JSON.parse(raw); } catch { add("sys", "Server (không đọc được)", [el("pre", "", raw)]); return; }
+  const json = el("pre", "", JSON.stringify(m, null, 1));
+  const who = `Server · ${m.type || "?"}` + (m.id ? ` · id ${m.id}` : "");
+  if (m.type === "reply") {
+    const parts = [el("div", "text", m.text),
+      tags([["", "Cảm xúc: " + label(EMOTIONS, m.emotion)], ["", "Hành động: " + label(ACTIONS, m.action)],
+            ["", "Lệnh: " + ((m.commands || []).length ? m.commands.map(c => c.cmd).join(", ") : "không có")]]),
+      json];
+    add("", who, parts);
+  } else if (m.type === "status") {
+    add("", who, [tags([["state", "Trạng thái: " + label(STATES, m.state)]]), json]);
+  } else if (m.type === "error") {
+    add("", who, [el("div", "text", m.text), tags([["err", "Lỗi: " + m.code]]), json]);
+  } else {
+    add("", who, [json]);
+  }
+}
+
+function sendRaw(raw, note) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { add("sys", "Trang thử", [el("div", "", "Chưa kết nối được tới server.")]); return; }
+  ws.send(raw);
+  add("user", note, [el("pre", "", raw)]);
+}
+
+function sendText() {
+  const text = textEl.value.trim();
+  if (!text) return;
+  counter += 1;
+  lastId = "t-" + String(counter).padStart(3, "0");
+  const msg = JSON.stringify({ type: "user_text", id: lastId, text });
+  if (!ws || ws.readyState !== WebSocket.OPEN) { add("sys", "Trang thử", [el("div", "", "Chưa kết nối được tới server.")]); return; }
+  ws.send(msg);
+  add("user", `Bạn · user_text · id ${lastId}`, [el("div", "text", text), el("pre", "", msg)]);
+  textEl.value = "";
+}
+
+function connect() {
+  if (ws) ws.close();
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  connEl.textContent = "Đang kết nối…"; connEl.className = "";
+  ws.onopen = () => { connEl.textContent = "Đã kết nối"; connEl.className = "ok"; };
+  ws.onclose = () => { connEl.textContent = "Mất kết nối"; connEl.className = "bad"; };
+  ws.onmessage = (e) => showIncoming(e.data);
+}
+
+document.getElementById("send").onclick = sendText;
+textEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+document.getElementById("reconnect").onclick = connect;
+document.getElementById("interrupt").onclick = () =>
+  sendRaw(JSON.stringify({ type: "interrupt", id: lastId || "t-000" }), "Bạn · interrupt");
+for (const b of document.querySelectorAll("button[data-raw]"))
+  b.onclick = () => sendRaw(b.dataset.raw, "Bạn · " + b.textContent);
+
+add("sys", "Trang thử", [el("div", "", "Gõ một câu rồi bấm Enter. Mỗi câu sẽ nhận về hai tin: status rồi reply, cùng id.")]);
+connect();
+textEl.focus();
+</script>
+</body>
+</html>

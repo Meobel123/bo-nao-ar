@@ -1,0 +1,44 @@
+{
+  "version": "0.1.0",
+  "emotions": {
+    "neutral": "Mặc định",
+    "happy": "Vui, khen, chào hỏi",
+    "sad": "Buồn, xin lỗi, tin xấu",
+    "angry": "Bực, phàn nàn (dùng rất ít)",
+    "surprised": "Bất ngờ, tin lạ",
+    "shy": "Ngại, được khen"
+  },
+  "actions": {
+    "idle": {"kind": "idle", "use_when": "Mặc định; cũng là lệnh để đứng dậy hoặc dừng nhảy"},
+    "think": {"kind": "once", "use_when": "Đang suy nghĩ, tra cứu, câu hỏi khó"},
+    "laugh": {"kind": "once", "use_when": "Chuyện vui"},
+    "sad": {"kind": "once", "use_when": "Chuyện buồn, xin lỗi"},
+    "sit": {"kind": "hold", "use_when": "Người dùng bảo ngồi hoặc nghỉ, trò chuyện thư giãn"},
+    "dance_graceful": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
+    "dance_rumba": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
+    "dance_passion": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
+    "hiphop": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"}
+  },
+  "commands": {
+    "play_music": {
+      "fields": ["title", "artist", "url", "license"],
+      "meaning": "Phát một bài từ địa chỉ truyền phát"
+    },
+    "stop_music": {
+      "fields": [],
+      "meaning": "Dừng nhạc"
+    },
+    "set_volume": {
+      "fields": ["level"],
+      "ranges": {"level": [0, 1]},
+      "meaning": "Chỉnh âm lượng nhạc"
+    }
+  },
+  "status_states": ["thinking", "checking_weather", "searching", "controlling_device"],
+  "error_codes": ["llm_timeout", "rate_limited", "offline"],
+  "limits": {
+    "reply_max_chars": 200,
+    "status_within_seconds": 1,
+    "reply_timeout_seconds": 15
+  }
+}

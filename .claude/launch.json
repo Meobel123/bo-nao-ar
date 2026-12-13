@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bo-nao",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "bo_nao"],
+      "port": 8000
+    }
+  ]
+}

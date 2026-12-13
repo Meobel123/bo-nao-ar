@@ -20,8 +20,19 @@ uv sẽ tự tải đúng Python 3.12 cho dự án, không cần cài Python ri�
 
 ## Chạy server
 
-Chưa có: lệnh chạy server sẽ được thêm ở giai đoạn 1.
+```bash
+uv run python -m bo_nao
+```
+
+Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C` trong cửa sổ Terminal đang chạy nó.
+
+- Unity (hoặc điện thoại cùng mạng Wi-Fi) nối vào `ws://<địa chỉ máy>:8000/ws`. Xem địa chỉ máy Mac bằng lệnh `ipconfig getifaddr en0`.
+- Đổi cổng: điền `PORT=` trong `.env`.
+- Log nằm ở `logs/server.log`.
+- Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
 
 ## Chạy kiểm thử
 
-Chưa có: sẽ thêm cùng với code ở giai đoạn 1 (`uv run pytest`).
+```bash
+uv run pytest
+```

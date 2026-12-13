@@ -1,0 +1,102 @@
+# Hợp đồng giao tiếp với Unity
+
+Chép nguyên văn từ mục "Hợp đồng giao tiếp với Unity" trong `docs/BAN_GIAO_VIEC.md`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc, nội dung không đổi. Danh sách máy đọc được nằm ở `contract.json`.
+
+Sửa gì trong tệp này cũng phải báo chủ dự án (bên Unity) và cập nhật cả `contract.json`.
+
+---
+
+Server và Unity nói chuyện qua WebSocket, mỗi tin là một đối tượng JSON mã hóa UTF-8. Đây là phần hai bên không được tự ý đổi: sửa gì cũng phải báo bên kia và cập nhật tệp PROTOCOL.md trong kho mã.
+
+## Quy tắc chung
+
+- Mỗi tin có trường type. Tin của người dùng có thêm id (Unity đặt); mọi tin trả lời cho lượt đó mang lại đúng id ấy.
+- Hai bên bỏ qua trường lạ chưa biết, để thêm trường mới không làm hỏng bên kia.
+- Server **không bao giờ** gửi cảm xúc hoặc hành động nằm ngoài danh sách bên dưới.
+- Trong 1 giây sau khi nhận tin của người dùng, server gửi một tin status. Nếu quá 15 giây chưa có câu trả lời thì gửi error.
+
+## Tin từ Unity gửi lên
+
+```json
+{"type": "user_text", "id": "t-001", "text": "Hôm nay trời thế nào nhỉ?"}
+{"type": "interrupt", "id": "t-001"}
+{"type": "music_ended"}
+{"type": "ping"}
+```
+
+interrupt báo người dùng nói chen: server hủy lượt đang xử lý. Giai đoạn đầu có thể bỏ qua interrupt, nhưng hợp đồng chừa sẵn chỗ.
+
+music_ended báo bài nhạc đã phát hết, để server gửi action: idle và nhân vật thôi nhảy.
+
+## Tin từ server gửi xuống
+
+```json
+{"type": "status", "id": "t-001", "state": "checking_weather"}
+
+{"type": "reply", "id": "t-001",
+ "text": "Hôm nay trời nắng nhẹ, khoảng 31 độ, chiều có thể mưa rào.",
+ "emotion": "happy", "action": "idle",
+ "commands": []}
+
+{"type": "reply", "id": "t-002",
+ "text": "Được rồi, mình bật bài này cho bạn nhé!",
+ "emotion": "happy", "action": "dance_graceful",
+ "commands": [{"cmd": "play_music", "title": "Tên bài", "artist": "Tên nghệ sĩ", "url": "https://...", "license": "CC BY"}]}
+
+{"type": "error", "id": "t-003", "code": "llm_timeout",
+ "text": "Mình chưa kịp suy nghĩ xong, bạn nói lại giúp mình nhé?"}
+```
+
+- status.state là một trong: thinking, checking_weather, searching, controlling_device. Unity dùng nó để cho nhân vật làm động tác think trong lúc chờ.
+- reply.text ngắn, 1 đến 3 câu, không quá khoảng 200 ký tự, vì còn phải đọc thành tiếng và hiện phụ đề.
+- commands là việc phụ Unity phải làm (xem bảng lệnh bên dưới). Có thể rỗng.
+- error luôn kèm một câu text nhân vật đọc được, để lỗi cũng không làm nhân vật im lặng.
+
+## Danh sách cảm xúc
+
+(khuôn mặt, đang được vẽ, có thể đổi trước khi chốt)
+
+| Giá trị   | Dùng khi                    |
+|-----------|-----------------------------|
+| neutral   | Mặc định                    |
+| happy     | Vui, khen, chào hỏi         |
+| sad       | Buồn, xin lỗi, tin xấu      |
+| angry     | Bực, phàn nàn (dùng rất ít) |
+| surprised | Bất ngờ, tin lạ             |
+| shy       | Ngại, được khen             |
+
+## Danh sách hành động
+
+(lấy đúng theo bộ animation hiện có của nhân vật)
+
+| Giá trị                                            | Kiểu       | Dùng khi                                           |
+|----------------------------------------------------|------------|----------------------------------------------------|
+| idle                                               | đứng yên   | Mặc định; cũng là lệnh để đứng dậy hoặc dừng nhảy  |
+| think                                              | một lần    | Đang suy nghĩ, tra cứu, câu hỏi khó                |
+| laugh                                              | một lần    | Chuyện vui                                         |
+| sad                                                | một lần    | Chuyện buồn, xin lỗi                               |
+| sit                                                | giữ nguyên | Người dùng bảo ngồi hoặc nghỉ, trò chuyện thư giãn |
+| dance_graceful, dance_rumba, dance_passion, hiphop | lặp        | Khi bật nhạc hoặc người dùng bảo nhảy              |
+
+Lưu ý quan trọng: hành động "một lần" tự quay về idle khi diễn xong, còn hành động "giữ nguyên" và "lặp" **kéo dài cho tới khi server gửi action: idle**. Vì vậy server phải nhớ nhân vật đang ngồi hoặc đang nhảy, và gửi idle khi hết nhạc hoặc khi cuộc trò chuyện cần đứng dậy.
+
+## Bảng lệnh trong commands
+
+| cmd        | Trường                      | Ý nghĩa                             |
+|------------|-----------------------------|-------------------------------------|
+| play_music | title, artist, url, license | Phát một bài từ địa chỉ truyền phát |
+| stop_music | không                       | Dừng nhạc                           |
+| set_volume | level (0 đến 1)             | Chỉnh âm lượng nhạc                 |
+
+Danh sách cảm xúc, hành động và lệnh được giữ trong một tệp contract.json dùng chung. Server đọc tệp đó để dựng lời nhắc cho LLM và để kiểm tra đầu ra, nên thêm một hành động mới chỉ là thêm một dòng ở một chỗ.
+
+---
+
+## Quyết định tạm, chờ chủ dự án chốt
+
+Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo cách tạm này cho tới khi chủ dự án trả lời:
+
+- Địa chỉ kết nối: `ws://<địa chỉ máy chạy server>:8000/ws`. Cổng đổi được bằng biến `PORT` trong `.env`.
+- `ping`: server ghi nhận vào log, **chưa trả lời**.
+- `interrupt` và `music_ended`: server ghi nhận vào log, chưa làm gì thêm (giai đoạn đầu chưa có lượt chạy lâu để hủy, và chưa có nhạc).
+- Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.

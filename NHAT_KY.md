@@ -2,8 +2,10 @@
 
 ## Trạng thái hiện tại
 
-- Giai đoạn: 0 (chuẩn bị) đã xong. Chờ trả lời các câu hỏi bên dưới và chờ người dùng giao giai đoạn 1.
-- Việc tiếp theo: giai đoạn 1, trò chuyện cơ bản qua WebSocket (hợp đồng giao tiếp, `contract.json`, `persona.yaml` tạm, lớp `LLMClient`, cổng kiểm tra đầu ra, bộ nhớ ngắn hạn, test).
+- Giai đoạn: 1 (khung WebSocket theo hợp đồng, trả lời cố định, chưa gọi AI) đã xong, chưa commit.
+- Kho GitHub: `Meobel123/bo-nao-ar`, nhánh `main`.
+- Quyết định tạm (ghi trong `PROTOCOL.md`, chờ chủ dự án chốt): đường `/ws`, cổng 8000; `ping` chỉ ghi log, không trả lời; `interrupt` và `music_ended` chỉ ghi log.
+- Việc tiếp theo (khi được giao): nối AI thật qua lớp `LLMClient`, `persona.yaml` tạm, cổng kiểm tra đầu ra (sửa cảm xúc/hành động lạ, làm sạch text, thử lại khi JSON hỏng), bộ nhớ ngắn hạn, timeout 15 giây. Khi đó thêm `httpx` để gọi API.
 
 ## Câu hỏi đang chờ chủ dự án trả lời
 
@@ -22,3 +24,5 @@
 
 - 2026-12-13: Khởi tạo thư mục dự án với `CLAUDE.md`, `NHAT_KY.md` và `docs/BAN_GIAO_VIEC.md`.
 - 2026-12-13: Giai đoạn 0. Máy đã có git 2.50.1; cài uv 0.13.15 vào `~/.local/bin`; cài Python 3.12.16 qua uv và ghim bằng `.python-version`. Khởi tạo kho git (nhánh `main`, chưa commit). Tạo `.gitignore`, `.env.example`, `.env` (giá trị trống, git bỏ qua đúng), `README.md`, `pyproject.toml` tối thiểu (chưa có thư viện) và `uv.lock`. Chưa viết code server, chưa có test.
+- 2026-12-13: Đã commit và đẩy giai đoạn 0 lên GitHub (commit `Giai đoạn 0`).
+- 2026-12-13: Giai đoạn 1. Thêm thư viện fastapi, uvicorn, pydantic, python-dotenv; nhóm dev: pytest, httpx2 (Starlette khuyên dùng thay httpx cho TestClient). Tạo `contract.json`, `PROTOCOL.md` (chép nguyên văn mục hợp đồng + mục quyết định tạm), gói `bo_nao/` (`contract.py` khuôn tin lên/xuống, `app.py` server, `log.py`, `__main__.py`), trang thử `web/index.html`, `.claude/launch.json` (cấu hình xem thử trong app Claude). Kết quả: `uv run pytest` 51 test qua. Thử bằng trình duyệt: gửi câu nhận status `thinking` rồi reply đúng id; ping và tin sai khuôn không làm ngắt kết nối, log ghi đủ. Lưu ý nhỏ: chạy test cũng ghi vào `logs/server.log`.

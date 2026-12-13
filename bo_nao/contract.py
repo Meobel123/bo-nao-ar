@@ -1,0 +1,160 @@
+"""Hợp đồng giao tiếp với Unity: đọc contract.json và định nghĩa khuôn các tin.
+
+Mọi tin gửi xuống Unity phải được dựng bằng các model ở đây, để không bao giờ
+lọt ra cảm xúc, hành động, trạng thái hay lệnh nằm ngoài contract.json.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal, Union
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+CONTRACT_PATH = PROJECT_DIR / "contract.json"
+
+
+def load_contract(path: Path = CONTRACT_PATH) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+CONTRACT = load_contract()
+EMOTIONS: frozenset[str] = frozenset(CONTRACT["emotions"])
+ACTIONS: frozenset[str] = frozenset(CONTRACT["actions"])
+COMMANDS: frozenset[str] = frozenset(CONTRACT["commands"])
+STATUS_STATES: frozenset[str] = frozenset(CONTRACT["status_states"])
+ERROR_CODES: frozenset[str] = frozenset(CONTRACT["error_codes"])
+REPLY_MAX_CHARS: int = CONTRACT["limits"]["reply_max_chars"]
+
+
+def _check_in(value: str, allowed: frozenset[str], what: str) -> str:
+    if value not in allowed:
+        raise ValueError(f"{what} '{value}' không có trong contract.json")
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Tin từ Unity gửi lên. Trường lạ bị bỏ qua (quy tắc chung của hợp đồng).
+# ---------------------------------------------------------------------------
+
+class _Incoming(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class UserText(_Incoming):
+    type: Literal["user_text"]
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
+class Interrupt(_Incoming):
+    type: Literal["interrupt"]
+    id: str = Field(min_length=1)
+
+
+class MusicEnded(_Incoming):
+    type: Literal["music_ended"]
+
+
+class Ping(_Incoming):
+    type: Literal["ping"]
+
+
+IncomingMessage = Annotated[
+    Union[UserText, Interrupt, MusicEnded, Ping], Field(discriminator="type")
+]
+_incoming_adapter: TypeAdapter[IncomingMessage] = TypeAdapter(IncomingMessage)
+
+
+def parse_incoming(raw: str) -> UserText | Interrupt | MusicEnded | Ping | None:
+    """Đọc một tin văn bản từ Unity. Trả None nếu tin sai khuôn hoặc loại lạ."""
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        return _incoming_adapter.validate_python(data)
+    except ValidationError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Tin từ server gửi xuống. Không cho trường lạ, kiểm tra theo contract.json.
+# ---------------------------------------------------------------------------
+
+class _Outgoing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PlayMusic(_Outgoing):
+    cmd: Literal["play_music"] = "play_music"
+    title: str = Field(min_length=1)
+    artist: str = Field(min_length=1)
+    url: str = Field(min_length=1)
+    license: str = Field(min_length=1)
+
+
+class StopMusic(_Outgoing):
+    cmd: Literal["stop_music"] = "stop_music"
+
+
+class SetVolume(_Outgoing):
+    cmd: Literal["set_volume"] = "set_volume"
+    level: float = Field(ge=0, le=1)
+
+
+Command = Annotated[Union[PlayMusic, StopMusic, SetVolume], Field(discriminator="cmd")]
+
+
+class Status(_Outgoing):
+    type: Literal["status"] = "status"
+    id: str = Field(min_length=1)
+    state: str
+
+    @field_validator("state")
+    @classmethod
+    def _state_in_contract(cls, v: str) -> str:
+        return _check_in(v, STATUS_STATES, "Trạng thái")
+
+
+class Reply(_Outgoing):
+    type: Literal["reply"] = "reply"
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=REPLY_MAX_CHARS)
+    emotion: str
+    action: str
+    commands: list[Command] = Field(default_factory=list)
+
+    @field_validator("emotion")
+    @classmethod
+    def _emotion_in_contract(cls, v: str) -> str:
+        return _check_in(v, EMOTIONS, "Cảm xúc")
+
+    @field_validator("action")
+    @classmethod
+    def _action_in_contract(cls, v: str) -> str:
+        return _check_in(v, ACTIONS, "Hành động")
+
+
+class Error(_Outgoing):
+    type: Literal["error"] = "error"
+    id: str = Field(min_length=1)
+    code: str
+    text: str = Field(min_length=1, max_length=REPLY_MAX_CHARS)
+
+    @field_validator("code")
+    @classmethod
+    def _code_in_contract(cls, v: str) -> str:
+        return _check_in(v, ERROR_CODES, "Mã lỗi")
