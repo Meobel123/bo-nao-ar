@@ -10,8 +10,8 @@
 - Công cụ 1 (thời tiết): xong, nơi mặc định Thành phố Hồ Chí Minh.
 - Công cụ 2 (tra cứu internet bằng Tavily): code và test xong. Đã thử thật.
 - Công cụ 2 và 3: người dùng đã commit ("Giai đoạn 4", "Giai đoạn 5"). Công cụ 3 (phát nhạc): Đã thử thật với nhạc tự có; **Jamendo báo client ID không hợp lệ (mã 5)**, người dùng cần kiểm tra lại `JAMENDO_CLIENT_ID` trong `.env`.
-- Bộ nhớ dài hạn: code và test xong, **chưa commit**. `uv run pytest`: 392 test qua. Đã thử thật với Gemini. Ký ức ở `data/ky_uc.sqlite`, xem bằng `uv run python -m bo_nao.ky_uc`.
-- Việc tiếp theo: người dùng tự thử trên trang chat, commit, đẩy lên GitHub; báo chủ dự án về `bad_output`, dòng ghi công Open-Meteo, và việc lượt có tra cứu thì không có lệnh (xem cuối `PROTOCOL.md`). Sau đó: công cụ tiếp theo, khi được giao.
+- Bộ nhớ dài hạn: xong, đã commit ("Giai đoạn 6", `d7ebc2e`). Phần chuẩn bị chỗ cắm cho đèn, quạt đã commit ("giai đoạn 7", `e83fb57`). Cả hai đã đẩy lên GitHub. `uv run pytest`: 392 test qua. Đã thử thật với Gemini. Ký ức ở `data/ky_uc.sqlite`, xem bằng `uv run python -m bo_nao.ky_uc`.
+- Việc tiếp theo: người dùng kiểm tra lại `JAMENDO_CLIENT_ID`; báo chủ dự án về `bad_output`, dòng ghi công Open-Meteo, việc lượt có tra cứu thì không có lệnh, cách gửi idle khi `music_ended` và việc hiện tên bài, tác giả khi phát nhạc (xem cuối `PROTOCOL.md`). Sau đó: công cụ tiếp theo, khi được giao.
 - **Giai đoạn 7 (đèn, quạt qua Home Assistant): tạm hoãn, làm sau khi bàn giao** (người dùng quyết định ngày 2026-12-13). Code đã chuẩn bị sẵn chỗ cắm, xem mục "Cách thêm công cụ control_device sau này" bên dưới.
 - Bộ 20 câu thử: `tests/cau_thu_20.txt`, chạy bằng `uv run python -m bo_nao.cau_thu`, báo cáo ở `logs/cau_thu/`.
 - Chưa làm (để sau): xử lý `interrupt`; chỉnh thêm giọng (câu buồn nặng còn chép y ví dụ, chuyện cười hơi nhạt) khi chủ dự án gửi persona thật.
