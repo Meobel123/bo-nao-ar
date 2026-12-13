@@ -2,21 +2,83 @@
 
 Server Python làm "bộ não" cho nhân vật AR: nhận câu người dùng nói từ ứng dụng Unity qua WebSocket, rồi trả về câu trả lời kèm một cảm xúc và một hành động. Đặc tả đầy đủ ở `docs/BAN_GIAO_VIEC.md`, tiến độ ở `NHAT_KY.md`.
 
-## Cần có trên máy
+## Cài trên máy Windows mới
 
-- git
-- uv (công cụ quản lý Python). Cài một lần:
+Làm trong **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter). Chép từng lệnh dưới đây, dán vào rồi bấm Enter.
 
-  ```bash
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  ```
+1. Cài git (công cụ tải mã nguồn từ GitHub):
 
-uv sẽ tự tải đúng Python 3.12 cho dự án, không cần cài Python riêng.
+   ```powershell
+   winget install --id Git.Git -e
+   ```
 
-## Chuẩn bị lần đầu
+2. Cài uv (công cụ quản lý Python; uv tự tải đúng Python 3.12, không cần cài Python riêng):
 
-1. Chép file mẫu cấu hình bí mật: `cp .env.example .env`
-2. Mở `.env` và điền các khóa API cần dùng (xem chú thích trong file).
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+   Cài xong hai thứ trên thì **đóng PowerShell và mở lại**, để máy nhận lệnh `git` và `uv`.
+
+3. Tải dự án về (thay `<địa chỉ kho GitHub>` bằng địa chỉ kho của bạn), rồi vào thư mục dự án:
+
+   ```powershell
+   git clone <địa chỉ kho GitHub> bo-nao-ar
+   ```
+
+   ```powershell
+   cd bo-nao-ar
+   ```
+
+4. Cài thư viện (lần đầu mất vài phút):
+
+   ```powershell
+   uv sync
+   ```
+
+5. Tạo file bí mật từ file mẫu, rồi mở ra điền các khóa API (xem chú thích trong file):
+
+   ```powershell
+   copy .env.example .env
+   ```
+
+   ```powershell
+   notepad .env
+   ```
+
+6. Tải mô hình nghe và giọng đọc (khoảng 1,2 GB, một lần; bỏ qua nếu không dùng giọng nói):
+
+   ```powershell
+   uv run python -m bo_nao.giong tai
+   ```
+
+7. Kiểm tra mọi thứ chạy đúng. Lệnh này phải kết thúc bằng dòng có chữ `passed` và không có chữ `failed`:
+
+   ```powershell
+   uv run pytest
+   ```
+
+8. Chạy server bằng lệnh ở mục "Chạy server" bên dưới. Lần đầu Windows sẽ hỏi có cho Python dùng mạng không: chọn **Allow** (cho phép) với mạng **Private** (mạng riêng), để điện thoại cùng Wi-Fi nối vào được.
+
+**Những thứ không có trên GitHub.** Muốn giữ thì tự chép từ máy cũ sang đúng thư mục trong dự án:
+
+- `.env`: các khóa API. Đừng gửi file này qua chat hay email; ở máy mới, mở `.env` và gõ lại các khóa.
+- `data/`: ký ức của nhân vật (`ky_uc.sqlite`) và số lượt tra cứu đã dùng.
+- `nhac/`: các file mp3 tự có, cùng `danh_sach.yaml`.
+- `mo_hinh/`: không cần chép, chạy lại lệnh tải ở bước 6.
+
+Trên Windows, whisper (phần nghe) chạy bằng CPU nên có thể chậm hơn trên máy Mac. Nếu nghe quá chậm, tăng `threads` trong mục `voice` của `config/settings.yaml`, ví dụ bằng số nhân CPU của máy.
+
+## Cài trên máy Mac hoặc Linux
+
+1. Cài git, rồi cài uv:
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. Trong thư mục dự án: chạy `uv sync`, rồi `cp .env.example .env` và điền khóa API vào `.env`.
+3. Tải mô hình giọng nói: `uv run python -m bo_nao.giong tai`.
 
 ## Chạy server
 
@@ -24,9 +86,9 @@ uv sẽ tự tải đúng Python 3.12 cho dự án, không cần cài Python ri�
 uv run python -m bo_nao
 ```
 
-Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C` trong cửa sổ Terminal đang chạy nó.
+Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C` trong cửa sổ PowerShell (hoặc Terminal) đang chạy nó.
 
-- Unity (hoặc điện thoại cùng mạng Wi-Fi) nối vào `ws://<địa chỉ máy>:8000/ws`. Xem địa chỉ máy Mac bằng lệnh `ipconfig getifaddr en0`.
+- Unity (hoặc điện thoại cùng mạng Wi-Fi) nối vào `ws://<địa chỉ máy>:8000/ws`. Xem địa chỉ máy: trên Windows chạy `ipconfig` và tìm dòng "IPv4 Address" của Wi-Fi; trên Mac chạy `ipconfig getifaddr en0`.
 - Đổi cổng: điền `PORT=` trong `.env`.
 - Log nằm ở `logs/server.log` (nhật ký chạy chung) và `logs/turns.jsonl` (mỗi lượt trò chuyện một dòng: câu nhận được, đầu ra thô của AI, những gì đã sửa, câu gửi đi, thời gian). Muốn không ghi nội dung trò chuyện: đặt `log_conversation: false` trong `config/settings.yaml`. Khóa API không bao giờ được ghi vào log.
 - Cần khóa Gemini trong `.env` (`LLM_API_KEY=`). Tên mô hình và các thiết lập khác ở `config/settings.yaml`; tính cách nhân vật ở `config/persona.yaml`. Sửa xong thì tắt và chạy lại server.

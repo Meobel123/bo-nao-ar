@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import logging
 import statistics
+import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -157,6 +158,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cho", type=float, default=4, help="số giây nghỉ giữa hai câu (mặc định 4)")
     ap.add_argument("--file", type=Path, default=DEFAULT_FILE, help="file câu thử")
     args = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")
 
     # Cảnh báo của cổng kiểm tra đã có trong báo cáo, không in lẫn vào màn hình.
     logging.getLogger("bo_nao").addHandler(logging.NullHandler())
