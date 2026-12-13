@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "emotions": {
     "neutral": "Mặc định",
     "happy": "Vui, khen, chào hỏi",
@@ -35,7 +35,7 @@
     }
   },
   "status_states": ["thinking", "checking_weather", "searching", "controlling_device"],
-  "error_codes": ["llm_timeout", "rate_limited", "offline"],
+  "error_codes": ["llm_timeout", "rate_limited", "offline", "bad_output"],
   "limits": {
     "reply_max_chars": 200,
     "status_within_seconds": 1,

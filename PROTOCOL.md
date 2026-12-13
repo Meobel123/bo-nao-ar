@@ -52,6 +52,19 @@ music_ended báo bài nhạc đã phát hết, để server gửi action: idle v
 - commands là việc phụ Unity phải làm (xem bảng lệnh bên dưới). Có thể rỗng.
 - error luôn kèm một câu text nhân vật đọc được, để lỗi cũng không làm nhân vật im lặng.
 
+## Danh sách mã lỗi trong error
+
+(Mục này thêm ngày 2026-12-13, hợp đồng bản 0.2.0. Đặc tả gốc chỉ nêu các mã rải rác trong bảng xử lý lỗi.)
+
+| code         | Khi nào                                                                                     |
+|--------------|---------------------------------------------------------------------------------------------|
+| llm_timeout  | Quá 15 giây chưa có câu trả lời                                                             |
+| rate_limited | Hết hạn mức hoặc bị giới hạn tốc độ, đã thử lại hai lần vẫn không được                     |
+| offline      | Máy chủ mất mạng ra ngoài                                                                   |
+| bad_output   | **Mới.** Bộ não không tạo được câu trả lời hợp lệ: LLM trả sai khuôn hai lần liên tiếp, hoặc lỗi khác không thuộc các mã trên (ví dụ khóa API bị từ chối) |
+
+Unity nên coi mọi mã giống nhau: cho nhân vật đọc `text`. Mã chỉ để ghi log và gỡ lỗi.
+
 ## Danh sách cảm xúc
 
 (khuôn mặt, đang được vẽ, có thể đổi trước khi chốt)
@@ -100,3 +113,5 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 - `ping`: server ghi nhận vào log, **chưa trả lời**.
 - `interrupt` và `music_ended`: server ghi nhận vào log, chưa làm gì thêm (giai đoạn đầu chưa có lượt chạy lâu để hủy, và chưa có nhạc).
 - Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.
+- Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang có nhạc).
+- `music_ended`: server ghi nhận là đã hết nhạc (lượt sau nhân vật sẽ không tiếp tục nhảy), nhưng **chưa tự gửi** `action: idle`, vì hợp đồng chưa nói tin tự gửi không có `id` trông thế nào.

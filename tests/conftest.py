@@ -1,0 +1,55 @@
+"""Công cụ dùng chung cho test: LLM giả, không gọi mạng."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import tempfile
+from typing import Any
+
+# Test ghi log vào thư mục tạm, không lẫn vào logs/ thật. Phải đặt trước khi import bo_nao.
+os.environ["BO_NAO_LOG_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_logs_")
+
+import pytest  # noqa: E402
+
+from bo_nao import config  # noqa: E402
+from bo_nao.brain import Brain  # noqa: E402
+from bo_nao.llm import ChatMessage, LLMClient, LLMError, LLMResult  # noqa: E402
+
+
+def reply_json(text="Chào bạn nha!", emotion="happy", action="idle", **extra) -> str:
+    return json.dumps({"text": text, "emotion": emotion, "action": action, **extra}, ensure_ascii=False)
+
+
+class FakeLLM(LLMClient):
+    """Trả lần lượt các đầu ra cho sẵn. Phần tử là str (đầu ra), LLMError (ném lỗi)
+    hoặc số (ngủ bấy nhiêu giây rồi trả câu mặc định). Hết danh sách thì trả câu mặc định."""
+
+    def __init__(self, outputs: list[Any] | None = None, default: str | None = None):
+        self.outputs = list(outputs or [])
+        self.default = default or reply_json()
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, system, messages: list[ChatMessage], json_schema=None) -> LLMResult:
+        self.calls.append({"system": system, "messages": list(messages), "schema": json_schema})
+        item = self.outputs.pop(0) if self.outputs else self.default
+        if isinstance(item, LLMError):
+            raise item
+        if isinstance(item, (int, float)):
+            await asyncio.sleep(item)
+            item = self.default
+        return LLMResult(text=item, usage={"promptTokenCount": 1, "candidatesTokenCount": 1})
+
+
+@pytest.fixture
+def fake_llm():
+    return FakeLLM()
+
+
+@pytest.fixture
+def make_brain():
+    def _make(llm: LLMClient) -> Brain:
+        return Brain(llm, config.persona())
+
+    return _make

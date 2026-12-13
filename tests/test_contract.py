@@ -60,7 +60,7 @@ def test_command_models_cover_contract():
 
 def test_states_and_error_codes():
     assert STATUS_STATES == {"thinking", "checking_weather", "searching", "controlling_device"}
-    assert ERROR_CODES == {"llm_timeout", "rate_limited", "offline"}
+    assert ERROR_CODES == {"llm_timeout", "rate_limited", "offline", "bad_output"}
 
 
 # ----- Tin từ Unity gửi lên -----

@@ -1,15 +1,23 @@
-"""Server FastAPI: một đường WebSocket /ws theo hợp đồng trong PROTOCOL.md.
+"""Server FastAPI: một đường WebSocket /ws theo hợp đồng trong PROTOCOL.md."""
 
-Giai đoạn 1: chưa gọi AI, trả lời cố định.
-"""
+from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from bo_nao import config
+from bo_nao.brain import Brain
 from bo_nao.contract import (
+    CONTRACT,
     PROJECT_DIR,
+    Error,
     Interrupt,
     MusicEnded,
     Ping,
@@ -18,16 +26,104 @@ from bo_nao.contract import (
     UserText,
     parse_incoming,
 )
-from bo_nao.log import setup_logging
+from bo_nao.gate import BadOutput
+from bo_nao.llm import LLMError, make_llm_client
+from bo_nao.log import setup_logging, write_turn
+from bo_nao.memory import ShortTermMemory
+from bo_nao.state import CharacterState
 
 setup_logging()
 log = logging.getLogger("bo_nao.ws")
 
 TEST_PAGE = PROJECT_DIR / "web" / "index.html"
-PLACEHOLDER_TEXT = "Chào bạn, mình đang được xây dựng nhé"
 RAW_LOG_LIMIT = 200
+TURN_TIMEOUT = CONTRACT["limits"]["reply_timeout_seconds"]
 
-app = FastAPI(title="Bộ não AR")
+# Câu nhân vật đọc khi có lỗi: lỗi cũng không làm nhân vật im lặng.
+ERROR_TEXTS = {
+    "llm_timeout": "Mình chưa kịp suy nghĩ xong, bạn nói lại giúp mình nhé?",
+    "rate_limited": "Mình đang hơi quá tải, đợi mình một chút rồi nói lại nhé.",
+    "offline": "Mình đang bị mất mạng, lát nữa bạn thử lại giúp mình nhé.",
+    "bad_output": "Xin lỗi bạn, mình bị rối một chút. Bạn nói lại giúp mình nhé?",
+}
+# Loại lỗi của LLMClient → mã lỗi trong hợp đồng.
+LLM_ERROR_CODES = {
+    "timeout": "llm_timeout",
+    "rate_limited": "rate_limited",
+    "offline": "offline",
+    "bad_response": "bad_output",
+    "config": "bad_output",
+}
+
+
+# ---------------------------------------------------------------------------
+# Phiên: lịch sử + trạng thái nhân vật. Giữ lại một lúc sau khi rớt mạng.
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Session:
+    memory: ShortTermMemory
+    state: CharacterState = field(default_factory=CharacterState)
+
+
+class SessionStore:
+    """Giữ phiên đã ngắt kết nối trong resume_seconds giây, nhận diện theo IP máy nối vào.
+
+    Hợp đồng chưa có trường nhận diện phiên; ban đầu chỉ có một người dùng nên IP là đủ.
+    """
+
+    def __init__(self, resume_seconds: float = 300, clock=time.monotonic):
+        self.resume_seconds = resume_seconds
+        self.clock = clock
+        self._detached: dict[str, tuple[Session, float]] = {}
+
+    def take(self, key: str) -> Session | None:
+        now = self.clock()
+        self._detached = {k: v for k, v in self._detached.items() if now - v[1] <= self.resume_seconds}
+        item = self._detached.pop(key, None)
+        return item[0] if item else None
+
+    def detach(self, key: str, session: Session) -> None:
+        self._detached[key] = (session, self.clock())
+
+
+def new_session() -> Session:
+    m = config.settings().get("memory", {})
+    return Session(
+        ShortTermMemory(max_turns=m.get("max_turns", 20), keep_recent_turns=m.get("keep_recent_turns", 10))
+    )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    config.load_env()
+    s = config.settings()
+    created = False
+    if getattr(app.state, "brain", None) is None:
+        llm = make_llm_client(s["llm"])
+        app.state.brain = Brain(
+            llm,
+            config.persona(),
+            tz_name=s.get("timezone", "Asia/Ho_Chi_Minh"),
+            log_conversation=s.get("logging", {}).get("log_conversation", True),
+        )
+        created = True
+        log.info("Dùng LLM %s / %s", s["llm"]["provider"], s["llm"]["model"])
+    sessions_created = False
+    if getattr(app.state, "sessions", None) is None:
+        app.state.sessions = SessionStore(s.get("session", {}).get("resume_seconds", 300))
+        sessions_created = True
+    yield
+    if created:
+        await app.state.brain.llm.aclose()
+        app.state.brain = None
+    if sessions_created:
+        app.state.sessions = None
+
+
+app = FastAPI(title="Bộ não AR", lifespan=lifespan)
+app.state.brain = None
+app.state.sessions = None
 
 
 @app.get("/")
@@ -35,25 +131,66 @@ def test_page() -> FileResponse:
     return FileResponse(TEST_PAGE, media_type="text/html; charset=utf-8")
 
 
-async def handle_user_text(ws: WebSocket, msg: UserText) -> None:
-    # Gửi status ngay lập tức (hợp đồng: trong 1 giây).
+def error_code_for(e: BaseException) -> str:
+    if isinstance(e, asyncio.TimeoutError):
+        return "llm_timeout"
+    if isinstance(e, LLMError):
+        return LLM_ERROR_CODES.get(e.kind, "bad_output")
+    return "bad_output"
+
+
+async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: Session) -> None:
+    t0 = time.monotonic()
+    # Hợp đồng: gửi status trong 1 giây.
     await ws.send_text(Status(id=msg.id, state="thinking").model_dump_json())
-    reply = Reply(
-        id=msg.id,
-        text=PLACEHOLDER_TEXT,
-        emotion="happy",
-        action="idle",
-        commands=[],
-    )
-    await ws.send_text(reply.model_dump_json())
-    log.info("Đã trả lời lượt %s", msg.id)
+    trace: dict[str, Any] = {"id": msg.id, "received": msg.text, "state_before": session.state.posture}
+    trace["timings"] = {"status_ms": round((time.monotonic() - t0) * 1000, 1)}
+
+    out: Reply | Error
+    try:
+        gated = await asyncio.wait_for(
+            brain.respond(msg.text, session.memory, session.state, trace), timeout=TURN_TIMEOUT
+        )
+    except (asyncio.TimeoutError, LLMError, BadOutput) as e:
+        code = error_code_for(e)
+        log.warning("Lượt %s thất bại (%s): %s", msg.id, code, e)
+        out = Error(id=msg.id, code=code, text=ERROR_TEXTS[code])
+        trace["outcome"] = f"error:{code}"
+    else:
+        r = gated.reply
+        out = Reply(id=msg.id, text=r.text, emotion=r.emotion, action=r.action, commands=r.commands)
+        trace["outcome"] = "reply"
+
+    await ws.send_text(out.model_dump_json())
+    trace["sent"] = out.model_dump()
+    trace["timings"]["total_ms"] = round((time.monotonic() - t0) * 1000, 1)
+    trace["timings"]["llm_ms"] = round(sum(c.get("seconds", 0) for c in trace.get("llm_calls", [])) * 1000, 1)
+
+    if isinstance(out, Reply):
+        session.state.apply(out.action, [c.model_dump() for c in out.commands])
+        session.memory.add(msg.text, gated.reply.to_json())
+    trace["state_after"] = session.state.posture
+    write_turn(trace, brain.log_conversation)
+    log.info("Lượt %s: %s (%.0f ms, %d lượt trong bộ nhớ)", msg.id, trace["outcome"],
+             trace["timings"]["total_ms"], len(session.memory.turns))
+
+    if session.memory.needs_summary():
+        await session.memory.summarize(brain.llm)
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
     await ws.accept()
-    client = f"{ws.client.host}:{ws.client.port}" if ws.client else "?"
-    log.info("Kết nối mới từ %s", client)
+    host = ws.client.host if ws.client else "?"
+    client = f"{host}:{ws.client.port}" if ws.client else "?"
+    brain: Brain = ws.app.state.brain
+    sessions: SessionStore = ws.app.state.sessions
+    session = sessions.take(host)
+    if session:
+        log.info("Kết nối lại từ %s, giữ phiên cũ (%d lượt)", client, len(session.memory.turns))
+    else:
+        session = new_session()
+        log.info("Kết nối mới từ %s", client)
     try:
         while True:
             event = await ws.receive()
@@ -65,16 +202,23 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 continue
             msg = parse_incoming(raw)
             if msg is None:
-                log.warning("Bỏ qua tin sai khuôn: %s", raw[:RAW_LOG_LIMIT])
+                shown = raw[:RAW_LOG_LIMIT] if brain.log_conversation else f"({len(raw)} ký tự)"
+                log.warning("Bỏ qua tin sai khuôn: %s", shown)
             elif isinstance(msg, UserText):
-                log.info("user_text %s: %s", msg.id, msg.text[:RAW_LOG_LIMIT])
-                await handle_user_text(ws, msg)
+                if brain.log_conversation:
+                    log.info("user_text %s: %s", msg.id, msg.text[:RAW_LOG_LIMIT])
+                else:
+                    log.info("user_text %s", msg.id)
+                await handle_user_text(ws, msg, brain, session)
             elif isinstance(msg, Ping):
                 log.info("Nhận ping (tạm thời chưa trả lời)")
             elif isinstance(msg, Interrupt):
-                log.info("Nhận interrupt cho lượt %s (giai đoạn 1 chưa xử lý)", msg.id)
+                log.info("Nhận interrupt cho lượt %s (chưa xử lý)", msg.id)
             elif isinstance(msg, MusicEnded):
-                log.info("Nhận music_ended (giai đoạn 1 chưa xử lý)")
+                session.state.music_ended()
+                log.info("Nhận music_ended: ghi nhận đã hết nhạc")
     except WebSocketDisconnect:
         pass
-    log.info("Đóng kết nối %s", client)
+    finally:
+        sessions.detach(host, session)
+        log.info("Đóng kết nối %s (giữ phiên %.0f giây)", client, sessions.resume_seconds)

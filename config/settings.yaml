@@ -1,0 +1,34 @@
+# Cấu hình chung của bộ não. Bí mật (khóa API) KHÔNG để ở đây mà ở .env.
+
+llm:
+  provider: gemini
+  # Tên mô hình theo tài liệu Gemini API (trang Models), đọc ngày 2026-12-13.
+  model: gemini-3.1-flash-lite
+  api_base: https://generativelanguage.googleapis.com/v1beta
+  # Tên biến trong .env chứa khóa API.
+  api_key_env: LLM_API_KEY
+  # Mức "suy nghĩ" của Gemini 3: minimal là nhanh nhất, rẻ nhất.
+  thinking_level: minimal
+  # Thời gian chờ tối đa cho một lần gọi (giây). Cả lượt không quá 15 giây theo hợp đồng.
+  request_timeout_seconds: 12
+  # Số lần thử lại khi bị giới hạn tốc độ (lỗi 429).
+  rate_limit_retries: 2
+  max_output_tokens: 512
+
+memory:
+  # Giữ tối đa bấy nhiêu lượt hỏi đáp gần nhất của mỗi kết nối.
+  max_turns: 20
+  # Khi vượt max_turns: tóm tắt phần cũ, chỉ giữ nguyên bấy nhiêu lượt mới nhất.
+  keep_recent_turns: 10
+
+session:
+  # Rớt mạng rồi nối lại trong bấy nhiêu giây thì vẫn giữ lịch sử và trạng thái nhân vật.
+  resume_seconds: 300
+
+logging:
+  # Đặt false để không ghi nội dung trò chuyện (câu nói, đầu ra của LLM, câu trả lời) vào log.
+  # Log vẫn ghi id lượt, thời gian, số token, mã lỗi.
+  log_conversation: true
+
+# Múi giờ dùng để báo ngày giờ hiện tại cho LLM.
+timezone: Asia/Ho_Chi_Minh

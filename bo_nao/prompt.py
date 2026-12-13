@@ -1,0 +1,95 @@
+"""Ghép lời nhắc hệ thống theo đúng thứ tự 5 phần trong bản giao việc:
+
+1. Tính cách (persona.yaml)  2. Cảm xúc và hành động hợp lệ (contract.json)
+3. Ngày giờ và múi giờ  4. Ký ức liên quan  5. Công cụ được gọi
+Tóm tắt phần đầu cuộc trò chuyện (nếu có) nối sau cùng.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from bo_nao.llm import dumps
+
+WEEKDAYS = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
+
+
+def _persona_section(p: dict[str, Any]) -> str:
+    lines = [
+        f"Bạn là {p.get('name', 'nhân vật')}, một người bạn đồng hành đứng cạnh người dùng trong căn phòng thật qua ứng dụng AR.",
+        f"Tự xưng là \"{p.get('self_pronoun', 'mình')}\", gọi người dùng là \"{p.get('user_pronoun', 'bạn')}\".",
+        f"Giọng văn: {p.get('voice', '')}.",
+    ]
+    if p.get("likes"):
+        lines.append("Thích: " + ", ".join(p["likes"]) + ".")
+    if p.get("dislikes"):
+        lines.append("Không thích: " + ", ".join(p["dislikes"]) + ".")
+    lines.append("Mặc định trả lời bằng tiếng Việt có dấu; nếu người dùng nói ngôn ngữ khác thì trả lời theo ngôn ngữ đó.")
+    if p.get("rules"):
+        lines.append("Quy tắc bắt buộc:")
+        lines += [f"- {r}" for r in p["rules"]]
+    if p.get("examples"):
+        lines.append("Ví dụ hỏi đáp mẫu (bắt chước giọng và cách chọn cảm xúc, hành động):")
+        for ex in p["examples"]:
+            lines.append(f"Người dùng: {ex['user']}")
+            lines.append(f"Trả lời: {dumps(ex['reply'])}")
+    return "\n".join(lines)
+
+
+def _contract_section(contract: dict[str, Any]) -> str:
+    lines = ["Mỗi lượt trả về đúng một đối tượng JSON gồm text, emotion, action.", "emotion là một trong:"]
+    lines += [f"- {k}: {v}" for k, v in contract["emotions"].items()]
+    lines.append("action là một trong:")
+    kinds = {"idle": "đứng yên", "once": "một lần", "hold": "giữ nguyên tới khi về idle", "loop": "lặp tới khi về idle"}
+    for k, a in contract["actions"].items():
+        lines.append(f"- {k} ({kinds.get(a['kind'], a['kind'])}): {a['use_when']}")
+    lines.append(f"text dài 1 đến 3 câu, không quá {contract['limits']['reply_max_chars']} ký tự.")
+    return "\n".join(lines)
+
+
+def _time_section(now: datetime, tz_name: str) -> str:
+    return (
+        f"Bây giờ là {now:%H:%M}, {WEEKDAYS[now.weekday()]} ngày {now.day} tháng {now.month} năm {now.year}, "
+        f"múi giờ {tz_name}."
+    )
+
+
+def build_system_prompt(
+    persona: dict[str, Any],
+    contract: dict[str, Any],
+    now: datetime,
+    tz_name: str,
+    memories: str = "",
+    tools: str = "",
+    conversation_summary: str = "",
+) -> str:
+    sections = [
+        ("1. Tính cách", _persona_section(persona)),
+        ("2. Cảm xúc và hành động hợp lệ", _contract_section(contract)),
+        ("3. Ngày giờ hiện tại", _time_section(now, tz_name)),
+        ("4. Ký ức về người dùng", memories or "(Chưa có ký ức nào.)"),
+        (
+            "5. Công cụ",
+            tools
+            or "(Hiện chưa có công cụ nào. Nếu người dùng hỏi thời tiết, tin tức, bật nhạc hay điều khiển đồ vật, "
+            "hãy nói thật là việc đó mình chưa làm được, đừng bịa.)",
+        ),
+    ]
+    if conversation_summary:
+        sections.append(("Tóm tắt phần đầu cuộc trò chuyện này", conversation_summary))
+    return "\n\n".join(f"# {title}\n{body}" for title, body in sections)
+
+
+def reply_schema(contract: dict[str, Any]) -> dict[str, Any]:
+    """Khuôn JSON khai báo cho chế độ đầu ra có cấu trúc."""
+    return {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "Câu nhân vật nói, 1 đến 3 câu."},
+            "emotion": {"type": "string", "enum": list(contract["emotions"])},
+            "action": {"type": "string", "enum": list(contract["actions"])},
+        },
+        "required": ["text", "emotion", "action"],
+        "propertyOrdering": ["text", "emotion", "action"],
+    }

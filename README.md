@@ -28,7 +28,8 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 
 - Unity (hoặc điện thoại cùng mạng Wi-Fi) nối vào `ws://<địa chỉ máy>:8000/ws`. Xem địa chỉ máy Mac bằng lệnh `ipconfig getifaddr en0`.
 - Đổi cổng: điền `PORT=` trong `.env`.
-- Log nằm ở `logs/server.log`.
+- Log nằm ở `logs/server.log` (nhật ký chạy chung) và `logs/turns.jsonl` (mỗi lượt trò chuyện một dòng: câu nhận được, đầu ra thô của AI, những gì đã sửa, câu gửi đi, thời gian). Muốn không ghi nội dung trò chuyện: đặt `log_conversation: false` trong `config/settings.yaml`. Khóa API không bao giờ được ghi vào log.
+- Cần khóa Gemini trong `.env` (`LLM_API_KEY=`). Tên mô hình và các thiết lập khác ở `config/settings.yaml`; tính cách nhân vật ở `config/persona.yaml`. Sửa xong thì tắt và chạy lại server.
 - Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
 
 ## Chạy kiểm thử
@@ -36,3 +37,13 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 ```bash
 uv run pytest
 ```
+
+## Chạy bộ 20 câu thử qua Gemini thật
+
+Dùng sau mỗi lần sửa `config/persona.yaml`, để xem giọng nhân vật còn nhất quán không. Câu thử nằm ở `tests/cau_thu_20.txt`.
+
+```bash
+uv run python -m bo_nao.cau_thu
+```
+
+Mất khoảng 2 phút (nghỉ 4 giây giữa các câu để không vượt giới hạn gói miễn phí). Báo cáo ghi vào `logs/cau_thu/`, tên file có ngày giờ và tên mô hình. Thử mô hình khác: thêm `--model ten-mo-hinh`.
