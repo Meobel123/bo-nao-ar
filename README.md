@@ -86,7 +86,9 @@ Làm trong **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter). Chép 
 - `nhac/`: các file mp3 tự có, cùng `danh_sach.yaml`.
 - `mo_hinh/`: không cần chép, chạy lại lệnh tải ở bước 6.
 
-Trên Windows, whisper (phần nghe) chạy bằng CPU nên có thể chậm hơn trên máy Mac. Nếu nghe quá chậm, tăng `threads` trong mục `voice` của `config/settings.yaml`, ví dụ bằng số nhân CPU của máy.
+**Máy Windows có card NVIDIA** (ví dụ RTX 3050): phần nghe tự chạy bằng card, nhanh hơn CPU nhiều lần. `uv sync` tự cài thư viện cho card (khoảng 1,5 GB, chỉ trên Windows), lệnh tải mô hình ở bước 6 tự tải thêm mô hình nghe cho card (khoảng 1,6 GB). Cần driver NVIDIA: gõ `nvidia-smi` phải hiện tên card. Khi server chạy, nhật ký có dòng `Đã nạp mô hình nghe faster-whisper large-v3-turbo trên cuda` là đang dùng card; nếu thấy `Không dùng được bộ nghe trên card NVIDIA` thì server tự dùng CPU (chậm, khoảng 15 giây mỗi câu), đọc lý do ghi trong ngoặc ở dòng đó.
+
+Máy không có card NVIDIA: phần nghe chạy bằng CPU, có thể chậm. Máy Mac dùng chip đồ họa của Mac, nhanh sẵn (khoảng 1 giây mỗi câu).
 
 ## Cài trên máy Mac hoặc Linux
 

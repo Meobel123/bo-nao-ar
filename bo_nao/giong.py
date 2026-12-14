@@ -178,6 +178,138 @@ class WhisperCppSTT(SpeechToText):
         return " ".join(s.text.strip() for s in segments)
 
 
+def auto_threads() -> int:
+    """Số luồng cho whisper.cpp khi cấu hình ghi "auto": số nhân máy trừ 2, trong khoảng 4 đến 8."""
+    return max(4, min(8, (os.cpu_count() or 4) - 2))
+
+
+_nvidia_dirs: list[str] | None = None
+
+
+def add_nvidia_dll_dirs() -> list[str]:
+    """Trên Windows: chỉ cho Python chỗ để thư viện card NVIDIA (cuBLAS, cuDNN) do uv cài trong .venv.
+
+    Các gói nvidia-cublas-cu12, nvidia-cudnn-cu12 để file .dll trong site-packages/nvidia/<tên>/bin,
+    Windows không tự tìm ở đó. Máy khác Windows: không làm gì.
+    """
+    global _nvidia_dirs
+    if _nvidia_dirs is not None:
+        return _nvidia_dirs
+    _nvidia_dirs = []
+    if sys.platform != "win32":
+        return _nvidia_dirs
+    import importlib.util
+
+    spec = importlib.util.find_spec("nvidia")
+    for base in (spec.submodule_search_locations or []) if spec else []:
+        for sub in ("cublas", "cudnn", "cuda_nvrtc", "cuda_runtime"):
+            d = Path(base) / sub / "bin"
+            if d.is_dir():
+                os.add_dll_directory(str(d))
+                _nvidia_dirs.append(str(d))
+    if _nvidia_dirs:
+        os.environ["PATH"] = os.pathsep.join(_nvidia_dirs + [os.environ.get("PATH", "")])
+    return _nvidia_dirs
+
+
+def cuda_available() -> bool:
+    """Có card NVIDIA dùng được và đã cài faster-whisper (chỉ cài trên Windows) hay không."""
+    add_nvidia_dll_dirs()
+    try:
+        import ctranslate2
+
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:  # chưa cài thư viện, không có driver NVIDIA…
+        return False
+
+
+class FasterWhisperSTT(SpeechToText):
+    """Nghe bằng faster-whisper trên card NVIDIA (máy Windows). Cùng mô hình large-v3-turbo như whisper.cpp.
+
+    Mô hình (khoảng 1,6 GB) tải từ Hugging Face vào cache_dir trong thư mục dự án.
+    """
+
+    def __init__(self, model: str, cache_dir: Path, language: str = "vi", device: str = "cuda",
+                 compute_type: str = "float16", beam_size: int = 5):
+        self.model = model
+        self.cache_dir = cache_dir
+        self.language = language
+        self.device = device
+        self.compute_type = compute_type
+        self.beam_size = beam_size
+        self._model = None
+
+    def repo(self) -> str:
+        try:
+            from faster_whisper.utils import _MODELS
+
+            return _MODELS.get(self.model, self.model)
+        except ImportError:
+            return self.model
+
+    def downloaded(self) -> bool:
+        return (self.cache_dir / ("models--" + self.repo().replace("/", "--"))).is_dir()
+
+    def download(self) -> None:
+        add_nvidia_dll_dirs()
+        VieNeuTTS.use_cache(self.cache_dir, offline=False)
+        from faster_whisper import download_model
+
+        download_model(self.model, cache_dir=str(self.cache_dir))
+
+    def load(self) -> None:
+        if self._model is not None:
+            return
+        add_nvidia_dll_dirs()
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as e:
+            raise VoiceError("voice_off", "Chưa cài thư viện faster-whisper (chỉ có trên Windows). Chạy: uv sync") from e
+        if not self.downloaded():
+            raise VoiceError("voice_off", "Chưa có mô hình nghe faster-whisper. Chạy: uv run python -m bo_nao.giong tai")
+        VieNeuTTS.use_cache(self.cache_dir, offline=True)
+        t0 = time.monotonic()
+        model = WhisperModel(self.model, device=self.device, compute_type=self.compute_type,
+                             download_root=str(self.cache_dir), local_files_only=True)
+        # Câu đầu tiên trên card chậm hơn hẳn (khởi tạo); nghe thử 1 giây im lặng để lượt thật không phải chờ.
+        list(model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), language=self.language, beam_size=1)[0])
+        self._model = model
+        log.info("Đã nạp mô hình nghe faster-whisper %s trên %s (%.1f giây)", self.model, self.device,
+                 time.monotonic() - t0)
+
+    def transcribe(self, samples: np.ndarray) -> str:
+        self.load()
+        segments, _ = self._model.transcribe(
+            samples, language=self.language, beam_size=self.beam_size, condition_on_previous_text=False,
+        )
+        return " ".join(s.text.strip() for s in segments)
+
+
+class FirstWorkingSTT(SpeechToText):
+    """Dùng bộ nghe chính; nạp không được (thiếu thư viện card, thiếu mô hình…) thì dùng bộ dự phòng."""
+
+    def __init__(self, primary: SpeechToText, backup: SpeechToText):
+        self.primary = primary
+        self.backup = backup
+        self.active: SpeechToText | None = None
+
+    def load(self) -> None:
+        if self.active is not None:
+            return
+        try:
+            self.primary.load()
+            self.active = self.primary
+        except Exception as e:
+            why = e.text if isinstance(e, VoiceError) else repr(e)
+            log.warning("Không dùng được bộ nghe trên card NVIDIA (%s). Dùng whisper.cpp trên CPU (chậm hơn).", why)
+            self.backup.load()
+            self.active = self.backup
+
+    def transcribe(self, samples: np.ndarray) -> str:
+        self.load()
+        return self.active.transcribe(samples)
+
+
 class PiperTTS(TextToSpeech):
     def __init__(self, voice_path: Path, speed: float = 1.0):
         self.voice_path = voice_path
@@ -379,8 +511,40 @@ def model_path(p: str) -> Path:
 def make_voice_service(cfg: dict[str, Any]) -> VoiceService | None:
     if not cfg.get("enabled", False):
         return None
-    stt = WhisperCppSTT(model_path(cfg["stt_model"]), cfg.get("language", "vi"), int(cfg.get("threads", 4)))
-    return VoiceService(cfg, stt, make_tts(cfg))
+    return VoiceService(cfg, make_stt(cfg), make_tts(cfg))
+
+
+def stt_engine(cfg: dict[str, Any]) -> str:
+    """Bộ nghe sẽ dùng. "auto": có card NVIDIA và faster-whisper thì faster_whisper, không thì whispercpp."""
+    engine = cfg.get("stt_engine", "whispercpp")
+    if engine == "auto":
+        return "faster_whisper" if cuda_available() else "whispercpp"
+    if engine not in ("whispercpp", "faster_whisper"):
+        raise ValueError(f"stt_engine không hợp lệ: {engine!r} (chọn auto, whispercpp hoặc faster_whisper)")
+    return engine
+
+
+def make_whispercpp(cfg: dict[str, Any]) -> WhisperCppSTT:
+    threads = cfg.get("threads", "auto")
+    threads = auto_threads() if threads == "auto" else int(threads)
+    return WhisperCppSTT(model_path(cfg["stt_model"]), cfg.get("language", "vi"), threads)
+
+
+def make_faster_whisper(cfg: dict[str, Any]) -> FasterWhisperSTT:
+    f = cfg.get("faster_whisper") or {}
+    return FasterWhisperSTT(
+        f.get("model", "large-v3-turbo"), model_path(f.get("cache_dir", "mo_hinh/hf_cache")),
+        cfg.get("language", "vi"), f.get("device", "cuda"), f.get("compute_type", "float16"),
+        int(f.get("beam_size", 5)),
+    )
+
+
+def make_stt(cfg: dict[str, Any]) -> SpeechToText:
+    if stt_engine(cfg) == "whispercpp":
+        return make_whispercpp(cfg)
+    if cfg.get("stt_engine") == "auto":
+        return FirstWorkingSTT(make_faster_whisper(cfg), make_whispercpp(cfg))
+    return make_faster_whisper(cfg)
 
 
 def make_tts(cfg: dict[str, Any]) -> TextToSpeech:
@@ -447,6 +611,10 @@ def main(argv: list[str]) -> int:
     cfg = config.settings().get("voice", {})
     try:
         download()
+        if cfg.get("enabled", False) and stt_engine(cfg) == "faster_whisper":
+            print("Có card NVIDIA: đang tải mô hình nghe faster-whisper (khoảng 1,6 GB, lần đầu)…", flush=True)
+            make_faster_whisper(cfg).download()
+            print("Xong: mô hình nghe faster-whisper")
         if cfg.get("tts_engine") == "vieneu":
             # VieNeu tự tải mô hình của nó (khoảng 580 MB) lần đầu được nạp.
             print("Đang tải giọng đọc VieNeu (khoảng 580 MB, lần đầu)…", flush=True)
