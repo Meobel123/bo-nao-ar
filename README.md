@@ -112,6 +112,21 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
   Rồi khởi động lại server. Trên trang thử: tích "🔊 Đọc thành tiếng", bấm "🎤 Nói", nói một câu, bấm "⏹ Dừng". Trang gửi giọng nói qua WebSocket giống hệt Unity (`audio_start`, khung âm thanh, `audio_end`), hiện chữ server nghe được (`transcript`), rồi phát giọng nhân vật từ `voice_url` trong câu trả lời và ghi độ trễ từ lúc bấm Dừng tới lúc nghe tiếng. Micro chỉ dùng được khi mở trang bằng `http://localhost:8000` (trình duyệt chặn micro ở địa chỉ mạng không có https). File giọng lưu ở `data/giong/`, tự xóa sau 60 phút. Chi tiết cho Unity: xem `PROTOCOL.md`.
 - An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
+## Trò chuyện bằng dòng lệnh (không cần Unity)
+
+Server đang chạy ở một cửa sổ, mở thêm một cửa sổ khác trong thư mục dự án rồi chạy:
+
+```bash
+uv run python -m bo_nao.chat_cli
+```
+
+Gõ câu rồi Enter. Mỗi câu trả lời in ra lời nhân vật, cảm xúc (`emotion`), hành động (`action`), các lệnh gửi cho Unity (`commands`), đường dẫn giọng đọc nếu có, và thời gian trả lời. Công cụ nối vào server qua WebSocket y như Unity, nên thấy đúng những gì Unity sẽ nhận. Hợp để chỉnh tính cách: sửa `config/persona.yaml`, khởi động lại server, hỏi lại.
+
+- Lệnh trong lúc trò chuyện: `/het-nhac` (báo nhạc đã hết, như Unity), `/ping`, `/thoat` (hoặc `Ctrl+C`).
+- Hỏi sẵn vài câu rồi thoát: `uv run python -m bo_nao.chat_cli --cau "Chào bạn" --cau "Kể chuyện cười đi"`.
+- Nối tới server ở máy khác: thêm `--url ws://<địa chỉ máy>:8000/ws`. Xem nguyên tin JSON: thêm `--json`.
+- Lưu ý: đây là trò chuyện thật, nên khi thoát nhân vật có thể ghi ký ức (ví dụ tên giả bạn gõ thử). Xem bằng `uv run python -m bo_nao.ky_uc`; muốn bỏ thì nói với nhân vật "quên chuyện đó đi".
+
 ## Chạy kiểm thử
 
 ```bash
