@@ -291,4 +291,5 @@ def test_turn_log_records_voice_timings(setup):
         speak(ws, "t-8", pcm(1.0))
         [ws.receive_json() for _ in range(3)]
     t = last_turn_record()["timings"]
-    assert t["status_ms"] < 200 and t["stt_ms"] >= 300 and "tts_ms" in t and t["audio_seconds"] == 1.0
+    # stt_ms gồm 0,3 giây nghe giả; chừa 50 ms vì đồng hồ Windows đo thô (đo ra 297 ms trên Windows).
+    assert t["status_ms"] < 200 and t["stt_ms"] >= 250 and "tts_ms" in t and t["audio_seconds"] == 1.0
