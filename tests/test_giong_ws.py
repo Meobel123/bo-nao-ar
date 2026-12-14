@@ -1,0 +1,294 @@
+"""Mốc 7: giọng nói qua WebSocket (audio_start, khung âm thanh, audio_end → transcript, reply có voice_url).
+
+Dùng bộ nghe, bộ đọc giả: không cần mô hình thật.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from bo_nao import app as app_mod
+from bo_nao import config
+from bo_nao.app import SessionStore, app
+from bo_nao.brain import Brain
+from bo_nao.contract import AUDIO, Reply, parse_incoming
+from bo_nao.giong import SAMPLE_RATE, SpeechToText, TextToSpeech, VoiceFiles, to_wav
+from tests.conftest import FakeLLM, reply_json
+from tests.test_giong import CFG, FakeSTT, FakeTTS, service
+
+
+def pcm(seconds=1.0, rate=SAMPLE_RATE, amp=0.3, channels=1) -> bytes:
+    """Âm thanh PCM 16 bit thô (không có phần đầu WAV), như Unity gửi."""
+    t = np.arange(int(seconds * rate)) / rate
+    x = (amp * np.sin(2 * np.pi * 220 * t) * 32767).astype("<i2")
+    if channels == 2:
+        x = np.repeat(x, 2)
+    return x.tobytes()
+
+
+class LenSTT(SpeechToText):
+    """Ghi lại số mẫu nhận được."""
+
+    def __init__(self):
+        self.lengths: list[int] = []
+
+    def transcribe(self, samples):
+        self.lengths.append(len(samples))
+        return "bật nhạc đi"
+
+
+class BrokenTTS(TextToSpeech):
+    def synthesize(self, text):
+        raise RuntimeError("hỏng")
+
+
+class SlowTTS(TextToSpeech):
+    def synthesize(self, text):
+        time.sleep(1.5)
+        return to_wav(np.zeros(1600, dtype=np.float32))
+
+
+@pytest.fixture
+def setup(tmp_path):
+    """Trả hàm dựng server với bộ nghe, bộ đọc tùy chọn; voice=False là tắt phần giọng."""
+    clients = []
+
+    def _make(stt=None, tts=None, voice=True, llm=None):
+        llm = llm or FakeLLM()
+        app.state.brain = Brain(llm, config.persona())
+        app.state.sessions = SessionStore()
+        app.state.voice = service(stt or FakeSTT(), tts or FakeTTS()) if voice else None
+        app.state.voice_files = VoiceFiles(tmp_path / "giong")
+        c = TestClient(app)
+        c.__enter__()
+        clients.append(c)
+        if not voice:
+            app.state.voice = None
+        return c, llm
+
+    yield _make
+    for c in clients:
+        c.__exit__(None, None, None)
+    app.state.brain = app.state.sessions = app.state.voice = app.state.voice_files = None
+
+
+def speak(ws, msg_id, audio: bytes, chunk=3200, **start):
+    ws.send_text(json.dumps({"type": "audio_start", "id": msg_id, "format": "pcm16",
+                             "sample_rate": SAMPLE_RATE, "channels": 1, **start}))
+    for i in range(0, len(audio), chunk):
+        ws.send_bytes(audio[i:i + chunk])
+    ws.send_text(json.dumps({"type": "audio_end", "id": msg_id}))
+
+
+def test_voice_turn_sends_status_transcript_then_reply_with_voice_url(setup):
+    c, llm = setup()
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-002", pcm(2.0))
+        assert ws.receive_json() == {"type": "status", "id": "t-002", "state": "thinking"}
+        assert ws.receive_json() == {"type": "transcript", "id": "t-002", "text": "hôm nay trời thế nào"}
+        reply = ws.receive_json()
+    assert reply["type"] == "reply" and reply["id"] == "t-002" and reply["text"] == "Chào bạn nha!"
+    assert reply["voice_url"].startswith("http") and "/giong/" in reply["voice_url"]
+    # LLM nhận đúng chữ nghe được, như một user_text.
+    assert llm.calls[-1]["messages"][-1].text == "hôm nay trời thế nào"
+    # Unity tải được file giọng.
+    r = c.get("/giong/" + reply["voice_url"].rsplit("/", 1)[1])
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
+
+
+def test_voice_turn_is_remembered_like_text(setup):
+    c, llm = setup()
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-1", pcm(1.0))
+        for _ in range(3):
+            ws.receive_json()
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-2", "text": "còn ngày mai?"}))
+        ws.receive_json(), ws.receive_json()
+    texts = [m.text for m in llm.calls[-1]["messages"]]
+    assert "hôm nay trời thế nào" in texts and texts[-1] == "còn ngày mai?"
+
+
+def test_typed_text_reply_also_gets_voice_url(setup):
+    c, _ = setup()
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "chào"}))
+        ws.receive_json()
+        assert ws.receive_json()["voice_url"].endswith(".wav")
+
+
+def test_tts_reads_cleaned_reply_text(setup):
+    tts = FakeTTS()
+    c, _ = setup(tts=tts, llm=FakeLLM([reply_json("Trời 31°C nha!")]))
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "trời sao"}))
+        ws.receive_json()
+        assert ws.receive_json()["text"] == "Trời 31 độ C nha!"
+    assert tts.texts == ["Trời 31 độ C nha!"]
+
+
+def test_silence_sends_empty_transcript_and_ask_again_without_llm(setup):
+    stt = FakeSTT()
+    c, llm = setup(stt=stt)
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-3", pcm(2.0, amp=0.0))
+        assert ws.receive_json()["type"] == "status"
+        assert ws.receive_json() == {"type": "transcript", "id": "t-3", "text": ""}
+        reply = ws.receive_json()
+    assert reply["text"] == CFG["not_heard_text"] and reply["action"] == "idle" and reply["voice_url"]
+    assert stt.calls == 0 and llm.calls == []
+
+
+def test_not_heard_keeps_current_posture(setup):
+    c, _ = setup(stt=FakeSTT(), llm=FakeLLM([reply_json("Mình ngồi nhé", action="sit")]))
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "ngồi xuống đi"}))
+        ws.receive_json(), ws.receive_json()
+        speak(ws, "t-2", pcm(1.0, amp=0.0))
+        ws.receive_json(), ws.receive_json()
+        assert ws.receive_json()["action"] == "sit"  # không tự đứng dậy chỉ vì không nghe rõ
+
+
+def test_voice_off_sends_empty_transcript_and_type_instead(setup):
+    c, llm = setup(voice=False)
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-4", pcm(1.0))
+        assert ws.receive_json()["type"] == "status"
+        assert ws.receive_json() == {"type": "transcript", "id": "t-4", "text": ""}
+        reply = ws.receive_json()
+    assert reply["text"] == CFG["voice_off_text"] and "voice_url" not in reply
+    assert llm.calls == []
+
+
+def test_no_voice_url_key_when_tts_fails(setup):
+    c, _ = setup(tts=BrokenTTS())
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "chào"}))
+        ws.receive_json()
+        raw = ws.receive_text()
+    assert "voice_url" not in raw and json.loads(raw)["text"] == "Chào bạn nha!"
+
+
+def test_slow_tts_is_skipped_after_timeout(setup, monkeypatch):
+    monkeypatch.setattr(app_mod, "voice_cfg", lambda: {**CFG, "reply_voice_timeout_seconds": 0.3})
+    c, _ = setup(tts=SlowTTS())
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "chào"}))
+        ws.receive_json()
+        t = time.monotonic()
+        reply = ws.receive_json()
+    assert "voice_url" not in reply and time.monotonic() - t < 1.4
+
+
+def test_reply_voice_can_be_turned_off(setup, monkeypatch):
+    monkeypatch.setattr(app_mod, "voice_cfg", lambda: {**CFG, "reply_voice": False})
+    tts = FakeTTS()
+    c, _ = setup(tts=tts)
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "chào"}))
+        ws.receive_json()
+        assert "voice_url" not in ws.receive_json()
+    assert tts.texts == []
+
+
+def test_long_speech_only_first_30_seconds_heard(setup):
+    stt = LenSTT()
+    c, _ = setup(stt=stt)
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-5", pcm(31.0), chunk=64000)
+        assert [ws.receive_json()["type"] for _ in range(3)] == ["status", "transcript", "reply"]
+    assert stt.lengths == [AUDIO["max_seconds"] * SAMPLE_RATE]
+
+
+def test_48k_stereo_is_converted_to_16k_mono(setup):
+    stt = LenSTT()
+    c, _ = setup(stt=stt)
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-6", pcm(2.0, rate=48000, channels=2), sample_rate=48000, channels=2)
+        [ws.receive_json() for _ in range(3)]
+    assert stt.lengths == [2 * SAMPLE_RATE]
+
+
+def test_stray_audio_messages_are_ignored_without_disconnect(setup):
+    c, _ = setup()
+    with c.websocket_connect("/ws") as ws:
+        ws.send_bytes(pcm(0.5))  # khung âm thanh khi chưa có audio_start
+        ws.send_text(json.dumps({"type": "audio_end", "id": "x"}))  # audio_end lạc
+        ws.send_text(json.dumps({"type": "audio_start", "id": "y", "format": "mp3"}))  # sai định dạng
+        ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "chào"}))
+        assert ws.receive_json() == {"type": "status", "id": "t-1", "state": "thinking"}
+        assert ws.receive_json()["id"] == "t-1"
+
+
+def test_new_audio_start_replaces_unfinished_one(setup):
+    stt = LenSTT()
+    c, _ = setup(stt=stt)
+    with c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "audio_start", "id": "a"}))
+        ws.send_bytes(pcm(3.0))
+        speak(ws, "b", pcm(1.0))
+        msgs = [ws.receive_json() for _ in range(3)]
+    assert {m["id"] for m in msgs} == {"b"} and stt.lengths == [SAMPLE_RATE]
+
+
+def test_status_comes_before_slow_transcription(setup):
+    c, _ = setup(stt=FakeSTT(delay=1.5))
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-7", pcm(1.0))
+        t = time.monotonic()
+        assert ws.receive_json()["type"] == "status"
+        assert time.monotonic() - t < 1.0  # hợp đồng: status trong 1 giây
+        assert ws.receive_json()["type"] == "transcript"
+
+
+def test_contract_messages():
+    assert parse_incoming('{"type": "audio_start", "id": "t", "format": "pcm16", "sample_rate": 16000, '
+                          '"channels": 1, "la": 1}').sample_rate == 16000
+    assert parse_incoming('{"type": "audio_start", "id": "t"}').channels == 1  # mặc định theo contract.json
+    assert parse_incoming('{"type": "audio_start", "id": "t", "format": "mp3"}') is None
+    assert parse_incoming('{"type": "audio_end"}') is None
+    # Reply không có voice_url thì không gửi trường đó (không gửi null).
+    r = Reply(id="t", text="Chào", emotion="happy", action="idle")
+    assert "voice_url" not in r.model_dump_json() and "voice_url" not in r.model_dump()
+    with pytest.raises(ValueError):
+        Reply(id="t", text="Chào", emotion="happy", action="idle", voice_url="file:///etc/passwd")
+
+
+def test_voice_files_expire_and_reject_odd_names(tmp_path):
+    now = [1000.0]
+    files = VoiceFiles(tmp_path, keep_minutes=1, clock=lambda: now[0])
+    name = files.save(b"RIFFxxxx")
+    assert files.path(name) == tmp_path / name
+    for bad in ("../x.wav", "abc.wav", name.replace(".wav", ".mp3")):
+        assert files.path(bad) is None
+    # Hết hạn: không phục vụ nữa, lần lưu sau thì xóa.
+    os.utime(tmp_path / name, (900.0, 900.0))
+    assert files.path(name) is None
+    files.save(b"RIFFyyyy")
+    assert not (tmp_path / name).exists()
+    (tmp_path / "cua_nguoi_dung.txt").write_text("giữ", encoding="utf-8")
+    os.utime(tmp_path / "cua_nguoi_dung.txt", (1.0, 1.0))
+    files.cleanup()
+    assert (tmp_path / "cua_nguoi_dung.txt").exists()  # chỉ xóa file do server tạo
+
+
+def test_voice_file_route_404(setup):
+    c, _ = setup()
+    assert c.get("/giong/khong-co.wav").status_code == 404
+    assert c.get("/giong/" + "0" * 32 + ".wav").status_code == 404
+
+
+def test_turn_log_records_voice_timings(setup):
+    from tests.test_websocket import last_turn_record
+
+    c, _ = setup(stt=FakeSTT(delay=0.3))
+    with c.websocket_connect("/ws") as ws:
+        speak(ws, "t-8", pcm(1.0))
+        [ws.receive_json() for _ in range(3)]
+    t = last_turn_record()["timings"]
+    assert t["status_ms"] < 200 and t["stt_ms"] >= 300 and "tts_ms" in t and t["audio_seconds"] == 1.0

@@ -1,8 +1,14 @@
 # Hợp đồng giao tiếp với Unity
 
-Chép nguyên văn từ mục "Hợp đồng giao tiếp với Unity" trong `docs/BAN_GIAO_VIEC.md`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc, nội dung không đổi. Danh sách máy đọc được nằm ở `contract.json`.
+**Phiên bản: 0.3.0** (2026-12-14). Cùng số với trường `version` trong `contract.json`; đổi hợp đồng thì tăng số này ở cả hai nơi.
+
+Theo mục "Hợp đồng giao tiếp với Unity" trong bản giao việc `docs/BAN_GIAO_VIEC_V2.pdf`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc. Danh sách máy đọc được nằm ở `contract.json`.
 
 Sửa gì trong tệp này cũng phải báo chủ dự án (bên Unity) và cập nhật cả `contract.json`.
+
+**Các bản:**
+- 0.3.0 (2026-12-14): thêm giọng nói theo bản giao việc V2: `audio_start`, khung âm thanh nhị phân, `audio_end`, tin `transcript`, trường tùy chọn `voice_url` trong `reply`.
+- 0.2.0 (2026-12-13): thêm mã lỗi `bad_output`.
 
 ---
 
@@ -22,11 +28,25 @@ Server và Unity nói chuyện qua WebSocket, mỗi tin là một đối tượn
 {"type": "interrupt", "id": "t-001"}
 {"type": "music_ended"}
 {"type": "ping"}
+{"type": "audio_start", "id": "t-002", "format": "pcm16", "sample_rate": 16000, "channels": 1}
+{"type": "audio_end", "id": "t-002"}
 ```
 
 interrupt báo người dùng nói chen: server hủy lượt đang xử lý. Giai đoạn đầu có thể bỏ qua interrupt, nhưng hợp đồng chừa sẵn chỗ.
 
 music_ended báo bài nhạc đã phát hết, để server gửi action: idle và nhân vật thôi nhảy.
+
+**Giọng nói.** Unity là bên thu âm, bằng micro điện thoại. Unity gửi `audio_start`, rồi các khung nhị phân (binary frame) chứa âm thanh PCM 16 bit little-endian, mono, 16 kHz, rồi `audio_end` cùng `id`. Khi nhận `audio_end`, server:
+
+1. gửi ngay `status` (`thinking`), đúng quy tắc 1 giây;
+2. đổi âm thanh thành chữ (whisper.cpp) rồi gửi `{"type": "transcript", "id": "t-002", "text": "..."}` để Unity hiện chữ vừa nghe được;
+3. xử lý chữ đó y như một `user_text`: có thể thêm `status` khác (ví dụ `checking_weather`), rồi `reply` cùng `id`.
+
+Chi tiết:
+- Mỗi khung nhị phân dài bao nhiêu cũng được. Server nghe tối đa 30 giây đầu của một câu (`audio.max_seconds` trong `contract.json`), phần sau bỏ đi.
+- `sample_rate` (8000 đến 48000) và `channels` (1 hoặc 2) khác mặc định thì server tự đổi; thiếu hai trường này thì hiểu là 16000 và 1. `format` khác `pcm16` thì tin bị bỏ qua.
+- Không nghe được gì (im lặng, chỉ có tiếng ồn): `transcript` có `text` rỗng, rồi `reply` với câu nhờ nói lại ("Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"), `emotion` neutral, `action` giữ nguyên tư thế đang có (đang ngồi thì vẫn `sit`, đang nhảy thì vẫn điệu nhảy đó). Phần nghe đang tắt cũng vậy, với câu nhờ gõ chữ.
+- Khung nhị phân tới khi chưa có `audio_start`, hoặc `audio_end` không khớp `id`: bỏ qua và ghi log, không đóng kết nối. `audio_start` mới tới khi câu trước chưa có `audio_end`: bỏ câu trước.
 
 ## Tin từ server gửi xuống
 
@@ -45,12 +65,23 @@ music_ended báo bài nhạc đã phát hết, để server gửi action: idle v
 
 {"type": "error", "id": "t-003", "code": "llm_timeout",
  "text": "Mình chưa kịp suy nghĩ xong, bạn nói lại giúp mình nhé?"}
+
+{"type": "transcript", "id": "t-002", "text": "Hôm nay trời thế nào"}
+
+{"type": "reply", "id": "t-002",
+ "text": "Hôm nay trời nắng nhẹ, khoảng 31 độ C nha.",
+ "emotion": "happy", "action": "idle", "commands": [],
+ "voice_url": "http://192.168.1.5:8000/giong/3f2a9c0d4b5e6f708192a3b4c5d6e7f8.wav"}
 ```
 
 - status.state là một trong: thinking, checking_weather, searching, controlling_device. Unity dùng nó để cho nhân vật làm động tác think trong lúc chờ.
 - reply.text ngắn, 1 đến 3 câu, không quá khoảng 200 ký tự, vì còn phải đọc thành tiếng và hiện phụ đề.
 - commands là việc phụ Unity phải làm (xem bảng lệnh bên dưới). Có thể rỗng.
 - error luôn kèm một câu text nhân vật đọc được, để lỗi cũng không làm nhân vật im lặng.
+- **voice_url** (tùy chọn) là địa chỉ HTTP của file giọng đọc `reply.text` do server tạo (wav 16 bit mono; với giọng VieNeu là 48 kHz, tần số đọc trong phần đầu file). Unity tải và phát file đó khi diễn. Không có `voice_url` thì Unity chỉ hiện phụ đề; khi không có, trường này không được gửi (không gửi `null`).
+  - `voice_url` nằm ngay trong `reply` (chủ dự án chốt ngày 2026-12-14): server chờ tạo giọng xong (khoảng 0,5 đến 1,5 giây) rồi mới gửi `reply`. Tạo giọng lỗi hoặc quá 5 giây thì gửi `reply` không có `voice_url`.
+  - Mọi `reply` đều có thể có `voice_url`, kể cả lượt gõ chữ (`user_text`) và tin server tự gửi sau `music_ended`. `error` không có.
+  - Địa chỉ dùng địa chỉ mạng mà điện thoại đang nối vào (hoặc `music.public_base_url` nếu đặt). File giữ trên server 60 phút rồi tự xóa (`voice.reply_voice_keep_minutes`).
 
 ## Danh sách mã lỗi trong error
 
@@ -134,7 +165,7 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 - Lệnh trong `commands` chỉ do công cụ của server tạo; câu trả lời của AI tự viết lệnh sẽ bị bỏ.
 - Unity cần gửi `{"type": "music_ended"}` khi bài phát hết, để nhân vật thôi nhảy.
 
-## Nghe và nói (tùy chọn, thêm ngày 2026-12-13)
+## Hai đường HTTP /nghe, /noi (chỉ để thử, Unity không cần)
 
 Phần **thêm mới**, không đổi gì trong tin WebSocket. Unity không dùng thì mọi thứ vẫn chạy như cũ. Hai đường web nằm cùng địa chỉ và cổng với server (`http://<địa chỉ máy>:8000`), mô hình chạy ngay trên máy chủ, không gửi giọng nói ra internet.
 
@@ -161,4 +192,4 @@ Phần **thêm mới**, không đổi gì trong tin WebSocket. Unity không dùn
 
 **Giấy phép:** VieNeu-TTS (thư viện `vieneu` và mô hình v3 Turbo) dùng Apache-2.0, được dùng cả thương mại; trang mô hình không ghi giấy phép của bộ dữ liệu huấn luyện và nguồn các giọng có sẵn, nên nếu bán sản phẩm thì nên hỏi tác giả (pnnbao97/VieNeu-TTS) trước. Giọng Piper vais1000 huấn luyện từ dữ liệu VAIS-1000 theo giấy phép CC BY 4.0 (dùng được, kể cả thương mại, nhưng phải ghi công nguồn dữ liệu); mô hình whisper dùng giấy phép MIT; thư viện `piper-tts` (bản 1.9) dùng **GPL-3.0**. Dùng cá nhân thì không sao; nếu sau này phân phối hoặc bán phần mềm có kèm Piper thì cần xem lại giấy phép này.
 
-**Cần báo chủ dự án:** hai đường mới này là tùy chọn; nếu Unity muốn dùng thì ghi âm ra WAV, gọi `/nghe`, và gọi `/noi` với `text` của mỗi `reply` rồi phát file nhận về.
+Chủ dự án chốt ngày 2026-12-14: giữ hai đường này để thử trên trang web; Unity dùng luồng giọng nói qua WebSocket ở trên.

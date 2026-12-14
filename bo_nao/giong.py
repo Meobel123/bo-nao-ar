@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 import wave
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -94,7 +95,15 @@ def read_wav(data: bytes, max_seconds: float) -> np.ndarray:
             raw = w.readframes(frames)
     except (wave.Error, EOFError) as e:
         raise VoiceError("bad_audio", "Không đọc được file ghi âm, cần file WAV.") from e
-    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    return pcm_to_samples(raw, rate, channels)
+
+
+def pcm_to_samples(raw: bytes, rate: int, channels: int) -> np.ndarray:
+    """PCM 16 bit (little-endian, xen kẽ các kênh) → mảng float32 16 kHz mono, giá trị -1..1."""
+    if channels not in (1, 2) or rate < 8000:
+        raise VoiceError("bad_audio", "Âm thanh phải là PCM 16 bit, một hoặc hai kênh, từ 8 kHz trở lên.")
+    usable = len(raw) - len(raw) % (2 * channels)  # bỏ nửa khung lẻ ở cuối (nếu có)
+    samples = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
     if channels == 2:
         samples = samples.reshape(-1, 2).mean(axis=1)
     if rate != SAMPLE_RATE and len(samples):
@@ -276,7 +285,18 @@ class VoiceService:
             raise VoiceError("voice_off", "Phần nghe đang tắt.")
         if len(data) > self.max_bytes:
             raise VoiceError("too_long", "File ghi âm lớn quá.")
-        samples = read_wav(data, self.max_seconds)
+        return await self.listen_samples(read_wav(data, self.max_seconds))
+
+    async def listen_pcm(self, raw: bytes, rate: int = SAMPLE_RATE, channels: int = 1) -> tuple[str, float]:
+        """Âm thanh PCM 16 bit gửi qua WebSocket → (chữ, số giây). Dài quá max_seconds thì chỉ nghe phần đầu."""
+        if self.stt is None:
+            raise VoiceError("voice_off", "Phần nghe đang tắt.")
+        keep = int(self.max_seconds * rate) * 2 * channels
+        return await self.listen_samples(pcm_to_samples(raw[:keep], rate, channels))
+
+    async def listen_samples(self, samples: np.ndarray) -> tuple[str, float]:
+        if self.stt is None:
+            raise VoiceError("voice_off", "Phần nghe đang tắt.")
         seconds = len(samples) / SAMPLE_RATE
         if seconds < 0.2 or rms(samples) < self.silence_rms:
             return "", seconds
@@ -308,6 +328,47 @@ class VoiceService:
                 return self.tts.synthesize(text)
 
         return await asyncio.to_thread(run)
+
+
+class VoiceFiles:
+    """File giọng đọc cho trường voice_url: lưu ở data/giong/, tên ngẫu nhiên, tự xóa sau keep_minutes phút."""
+
+    NAME = re.compile(r"^[0-9a-f]{32}\.wav$")
+
+    def __init__(self, folder: Path, keep_minutes: float = 60, clock=time.time):
+        self.folder = folder
+        self.keep_seconds = keep_minutes * 60
+        self.clock = clock
+
+    def save(self, wav: bytes) -> str:
+        """Lưu file, trả tên file (ví dụ 3f2a….wav). Xóa luôn các file đã quá hạn."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.cleanup()
+        name = f"{uuid.uuid4().hex}.wav"
+        tmp = self.folder / (name + ".dang_ghi")
+        tmp.write_bytes(wav)
+        tmp.replace(self.folder / name)
+        return name
+
+    def path(self, name: str) -> Path | None:
+        """Đường dẫn file theo tên; None nếu tên lạ, file không có hoặc đã quá hạn."""
+        if not self.NAME.match(name):
+            return None
+        p = self.folder / name
+        if not p.is_file() or self.clock() - p.stat().st_mtime > self.keep_seconds:
+            return None
+        return p
+
+    def cleanup(self) -> int:
+        """Xóa các file giọng đã quá hạn (chỉ file do server tạo, đúng mẫu tên). Trả số file đã xóa."""
+        if not self.folder.is_dir():
+            return 0
+        now, n = self.clock(), 0
+        for p in self.folder.iterdir():
+            if (self.NAME.match(p.name) or p.name.endswith(".dang_ghi")) and now - p.stat().st_mtime > self.keep_seconds:
+                p.unlink(missing_ok=True)
+                n += 1
+        return n
 
 
 def model_path(p: str) -> Path:

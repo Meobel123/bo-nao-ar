@@ -134,7 +134,9 @@ function showIncoming(raw) {
       json];
     add("", who, parts);
     runCommands(m.commands);
-    speakReply(m.text);
+    playVoice(m);
+  } else if (m.type === "transcript") {
+    add("", who, [el("div", "text", m.text ? "Nghe được: " + m.text : "(không nghe rõ)"), json]);
   } else if (m.type === "status") {
     add("", who, [tags([["state", "Trạng thái: " + label(STATES, m.state)]]), json]);
   } else if (m.type === "error") {
@@ -194,11 +196,12 @@ function sendText() {
   textEl.value = "";
 }
 
-// ----- Nghe và nói: ghi âm gửi POST /nghe, đọc câu trả lời bằng POST /noi -----
+// ----- Giọng nói giống Unity: audio_start, khung PCM 16 bit 16 kHz, audio_end; phát voice_url trong reply -----
 const micBtn = document.getElementById("mic");
 const speakOn = document.getElementById("speakOn");
 const voiceAudio = new Audio();
-let rec = null;  // { ctx, stream, node, chunks, rate, timer }
+const released = {};  // id câu nói → lúc bấm Dừng, để đo độ trễ tới lúc nghe tiếng đầu tiên
+let rec = null;  // { id, ctx, stream, node, timer, bytes }
 
 if (!window.isSecureContext || !navigator.mediaDevices) {
   document.getElementById("micNote").textContent = "· Micro chỉ dùng được khi mở trang bằng http://localhost";
@@ -207,37 +210,41 @@ if (!window.isSecureContext || !navigator.mediaDevices) {
 
 function info(text) { add("sys", "Trang thử", [el("div", "", text)]); }
 
+// Một khung âm thanh float (tần số của micro) → PCM 16 bit 16 kHz mono.
+function toPcm16k(chunk, rate) {
+  const n = Math.floor(chunk.length * 16000 / rate);
+  const out = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i * rate / 16000, j = Math.floor(x), f = x - j;
+    const s = (chunk[j] || 0) * (1 - f) + (chunk[j + 1] ?? chunk[j] ?? 0) * f;
+    out[i] = Math.max(-1, Math.min(1, s)) * 32767;
+  }
+  return out.buffer;
+}
+
 async function startRec() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { info("Chưa kết nối được tới server."); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
   catch (err) { info("Không mở được micro: " + err.message); return; }
+  counter += 1;
+  const id = "t-" + String(counter).padStart(3, "0");
+  lastId = id;
+  const start = JSON.stringify({ type: "audio_start", id, format: "pcm16", sample_rate: 16000, channels: 1 });
+  ws.send(start);
+  add("user", `Bạn · audio_start · id ${id}`, [el("pre", "", start)]);
   const ctx = new AudioContext();
   const src = ctx.createMediaStreamSource(stream);
   const node = ctx.createScriptProcessor(4096, 1, 1);
-  const chunks = [];
-  node.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  rec = { id, ctx, stream, node, bytes: 0, timer: setTimeout(stopRec, 30000) };
+  node.onaudioprocess = (e) => {
+    if (!rec || ws.readyState !== WebSocket.OPEN) return;
+    const buf = toPcm16k(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+    ws.send(buf);  // khung nhị phân, gửi ngay trong lúc nói
+    rec.bytes += buf.byteLength;
+  };
   src.connect(node); node.connect(ctx.destination);
-  rec = { ctx, stream, node, chunks, rate: ctx.sampleRate, timer: setTimeout(stopRec, 30000) };
   micBtn.textContent = "⏹ Dừng"; micBtn.classList.add("rec");
-}
-
-function toWav16k(chunks, rate) {
-  const total = chunks.reduce((n, c) => n + c.length, 0);
-  const all = new Float32Array(total);
-  let off = 0; for (const c of chunks) { all.set(c, off); off += c.length; }
-  const n = Math.floor(total * 16000 / rate);
-  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
-  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, "data"); v.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) {
-    const x = i * rate / 16000, j = Math.floor(x), f = x - j;
-    const s = (all[j] || 0) * (1 - f) + (all[j + 1] || 0) * f;
-    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true);
-  }
-  return new Blob([buf], { type: "audio/wav" });
 }
 
 async function stopRec() {
@@ -245,31 +252,30 @@ async function stopRec() {
   const r = rec; rec = null;
   clearTimeout(r.timer);
   r.node.disconnect(); r.stream.getTracks().forEach(t => t.stop()); await r.ctx.close();
-  micBtn.textContent = "… Đang nghe"; micBtn.classList.remove("rec"); micBtn.disabled = true;
-  try {
-    const res = await fetch("/nghe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: toWav16k(r.chunks, r.rate) });
-    const data = await res.json();
-    if (!res.ok) info("Nghe lỗi (" + data.error + "): " + data.text);
-    else if (!data.text) info("Không nghe được gì, bạn nói lại nhé.");
-    else { textEl.value = data.text; sendText(); }
-  } catch (err) { info("Nghe lỗi: " + err.message); }
-  micBtn.textContent = "🎤 Nói"; micBtn.disabled = false;
+  const end = JSON.stringify({ type: "audio_end", id: r.id });
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(end);
+  released[r.id] = performance.now();
+  add("user", `Bạn · audio_end · id ${r.id}`, [
+    el("div", "", `Đã gửi ${(r.bytes / 32000).toFixed(1)} giây âm thanh (${r.bytes} byte PCM 16 kHz).`), el("pre", "", end)]);
+  micBtn.textContent = "🎤 Nói"; micBtn.classList.remove("rec");
 }
 
 micBtn.onclick = () => (rec ? stopRec() : startRec());
 
-async function speakReply(text) {
-  if (!speakOn.checked || !text) return;
-  try {
-    const res = await fetch("/noi", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-    if (!res.ok) { const d = await res.json(); info("Đọc lỗi (" + d.error + "): " + d.text); return; }
-    const url = URL.createObjectURL(await res.blob());
-    const musicVol = audio.volume;
-    audio.volume = musicVol * 0.3;  // nhân vật nói thì nhạc nhỏ lại
-    voiceAudio.onended = voiceAudio.onerror = () => { audio.volume = musicVol; URL.revokeObjectURL(url); };
-    voiceAudio.src = url;
-    await voiceAudio.play();
-  } catch (err) { info("Đọc lỗi: " + err.message); }
+function playVoice(m) {
+  if (!speakOn.checked || !m.voice_url) return;
+  const musicVol = audio.volume;
+  audio.volume = musicVol * 0.3;  // nhân vật nói thì nhạc nhỏ lại
+  voiceAudio.onended = voiceAudio.onerror = () => { audio.volume = musicVol; };
+  voiceAudio.onplaying = () => {
+    if (released[m.id] !== undefined) {
+      const s = (performance.now() - released[m.id]) / 1000;
+      delete released[m.id];
+      info(`Độ trễ câu ${m.id}: ${s.toFixed(1)} giây từ lúc bấm Dừng tới lúc nghe tiếng đầu tiên.`);
+    }
+  };
+  voiceAudio.src = m.voice_url;
+  voiceAudio.play().catch(err => info("Không phát được giọng: " + err.message + " · " + m.voice_url));
 }
 
 function connect() {

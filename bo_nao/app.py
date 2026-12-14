@@ -15,18 +15,22 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from bo_nao import config
-from bo_nao.giong import VoiceError, make_voice_service
+from bo_nao.giong import VoiceError, VoiceFiles, VoiceService, make_voice_service
 from bo_nao.ky_uc import make_store
 from bo_nao.brain import Brain
 from bo_nao.contract import (
+    AUDIO,
     CONTRACT,
     PROJECT_DIR,
+    AudioEnd,
+    AudioStart,
     Error,
     Interrupt,
     MusicEnded,
     Ping,
     Reply,
     Status,
+    Transcript,
     UserText,
     parse_incoming,
 )
@@ -65,6 +69,22 @@ LLM_ERROR_CODES = {
 # ---------------------------------------------------------------------------
 # Phiên: lịch sử + trạng thái nhân vật. Giữ lại một lúc sau khi rớt mạng.
 # ---------------------------------------------------------------------------
+
+@dataclass
+class PendingAudio:
+    """Câu nói đang nhận: từ audio_start tới audio_end, các khung nhị phân được nối vào buf."""
+    id: str
+    sample_rate: int
+    channels: int
+    max_bytes: int
+    buf: bytearray = field(default_factory=bytearray)
+    dropped_bytes: int = 0  # phần vượt quá giới hạn thời lượng, bỏ đi
+
+    def add(self, chunk: bytes) -> None:
+        room = self.max_bytes - len(self.buf)
+        self.buf += chunk[: max(room, 0)]
+        self.dropped_bytes += max(len(chunk) - max(room, 0), 0)
+
 
 @dataclass
 class Session:
@@ -145,12 +165,15 @@ async def lifespan(app: FastAPI):
         app.state.sessions = SessionStore(s.get("session", {}).get("resume_seconds", 300))
         sessions_created = True
     voice_created = False
-    if getattr(app.state, "voice", None) is None:
+    if getattr(app.state, "voice", None) is None and os.environ.get("BO_NAO_VOICE", "1") != "0":
         app.state.voice = make_voice_service(s.get("voice", {}))
         voice_created = app.state.voice is not None
         if voice_created and os.environ.get("BO_NAO_VOICE_PRELOAD", "1") != "0":
             # Nạp mô hình nghe, đọc ở luồng riêng: server nhận kết nối ngay, không phải chờ.
             asyncio.create_task(asyncio.to_thread(app.state.voice.preload))
+    if getattr(app.state, "voice_files", None) is None:
+        app.state.voice_files = VoiceFiles(config.data_dir() / "giong",
+                                           float(s.get("voice", {}).get("reply_voice_keep_minutes", 60)))
     yield
     if voice_created:
         app.state.voice = None
@@ -167,6 +190,7 @@ app = FastAPI(title="Bộ não AR", lifespan=lifespan)
 app.state.brain = None
 app.state.sessions = None
 app.state.voice = None
+app.state.voice_files = None
 
 
 @app.get("/")
@@ -182,6 +206,16 @@ def music_file(name: str) -> FileResponse:
     if path.parent != folder or path.suffix.lower() != ".mp3" or not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="audio/mpeg")
+
+
+@app.get("/giong/{name}")
+def voice_file(name: str, request: Request) -> FileResponse:
+    """Phục vụ file giọng đọc của trường voice_url. Chỉ file do server tạo, còn hạn."""
+    files: VoiceFiles | None = request.app.state.voice_files
+    path = files.path(name) if files else None
+    if path is None:
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="audio/wav")
 
 
 def voice_error(e: VoiceError) -> JSONResponse:
@@ -263,12 +297,55 @@ def error_code_for(e: BaseException) -> str:
     return "bad_output"
 
 
-async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: Session, base_url: str = "") -> None:
-    t0 = time.monotonic()
-    # Hợp đồng: gửi status trong 1 giây.
-    await ws.send_text(Status(id=msg.id, state="thinking").model_dump_json())
+def voice_cfg() -> dict[str, Any]:
+    return config.settings().get("voice", {}) or {}
+
+
+async def make_voice_url(app_state: Any, text: str, base_url: str, deadline: float,
+                         timings: dict[str, Any]) -> str | None:
+    """Đọc câu trả lời thành file wav, trả địa chỉ cho trường voice_url. Lỗi hoặc quá giờ thì trả None."""
+    voice: VoiceService | None = app_state.voice
+    files: VoiceFiles | None = getattr(app_state, "voice_files", None)
+    cfg = voice_cfg()
+    if voice is None or voice.tts is None or files is None or not base_url or not cfg.get("reply_voice", True):
+        return None
+    budget = min(float(cfg.get("reply_voice_timeout_seconds", 5)), deadline - time.monotonic() - 0.2)
+    if budget < 0.3:
+        log.warning("Không còn thời gian tạo giọng đọc, gửi reply không có voice_url")
+        return None
+    t = time.monotonic()
+    try:
+        wav = await asyncio.wait_for(voice.speak(text), timeout=budget)
+        name = files.save(wav)
+    except asyncio.TimeoutError:
+        log.warning("Tạo giọng đọc quá %.1f giây, gửi reply không có voice_url", budget)
+        return None
+    except VoiceError as e:
+        log.warning("Không tạo được giọng đọc (%s): %s", e.code, e.text)
+        return None
+    except Exception:
+        log.exception("Lỗi khi tạo giọng đọc")
+        return None
+    finally:
+        timings["tts_ms"] = round((time.monotonic() - t) * 1000, 1)
+    return f"{base_url}/giong/{name}"
+
+
+async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: Session, base_url: str = "",
+                           t0: float | None = None, status_sent: bool = False,
+                           extra: dict[str, Any] | None = None) -> None:
+    """Một lượt trò chuyện. t0, status_sent, extra dùng khi lượt bắt đầu từ giọng nói (audio_end)."""
+    t0 = time.monotonic() if t0 is None else t0
+    deadline = t0 + TURN_TIMEOUT
+    if not status_sent:
+        # Hợp đồng: gửi status trong 1 giây.
+        await ws.send_text(Status(id=msg.id, state="thinking").model_dump_json())
     trace: dict[str, Any] = {"id": msg.id, "received": msg.text, "state_before": session.state.posture}
-    trace["timings"] = {"status_ms": round((time.monotonic() - t0) * 1000, 1)}
+    # Lượt từ giọng nói: status đã gửi lúc nhận audio_end, thời điểm đó nằm trong extra.
+    trace["timings"] = {} if status_sent else {"status_ms": round((time.monotonic() - t0) * 1000, 1)}
+    if extra:
+        trace["timings"].update(extra.pop("timings", {}))
+        trace.update(extra)
 
     async def send_status(state: str) -> None:
         # Ví dụ "checking_weather" ngay trước khi lấy thời tiết.
@@ -279,7 +356,7 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
     try:
         gated = await asyncio.wait_for(
             brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status, base_url=base_url),
-            timeout=TURN_TIMEOUT,
+            timeout=max(deadline - time.monotonic(), 0.5),
         )
     except (asyncio.TimeoutError, LLMError, BadOutput) as e:
         code = error_code_for(e)
@@ -288,7 +365,9 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
         trace["outcome"] = f"error:{code}"
     else:
         r = gated.reply
-        out = Reply(id=msg.id, text=r.text, emotion=r.emotion, action=r.action, commands=r.commands)
+        voice_url = await make_voice_url(ws.app.state, r.text, base_url, deadline, trace["timings"])
+        out = Reply(id=msg.id, text=r.text, emotion=r.emotion, action=r.action, commands=r.commands,
+                    voice_url=voice_url)
         trace["outcome"] = "reply"
 
     await ws.send_text(out.model_dump_json())
@@ -320,12 +399,64 @@ async def handle_music_ended(ws: WebSocket, session: Session, brain: Brain) -> N
         return
     session.server_msgs += 1
     text = config.settings().get("music", {}).get("ended_text") or "Hết bài rồi nè."
-    out = Reply(id=f"server-{session.server_msgs}", text=text, emotion="happy", action="idle", commands=[])
+    timings: dict[str, Any] = {}
+    voice_url = await make_voice_url(ws.app.state, text, public_base_url(ws), time.monotonic() + TURN_TIMEOUT, timings)
+    out = Reply(id=f"server-{session.server_msgs}", text=text, emotion="happy", action="idle", commands=[],
+                voice_url=voice_url)
     await ws.send_text(out.model_dump_json())
     session.state.apply("idle", [])
     write_turn({"id": out.id, "received": "(music_ended)", "sent": out.model_dump(), "outcome": "reply",
-                "tools": [], "llm_calls": [], "fixes": [], "timings": {}}, brain.log_conversation)
+                "tools": [], "llm_calls": [], "fixes": [], "timings": timings}, brain.log_conversation)
     log.info("Nhận music_ended: gửi %s action idle", out.id)
+
+
+async def handle_audio_end(ws: WebSocket, audio: PendingAudio, brain: Brain, session: Session,
+                           base_url: str) -> None:
+    """Hết một câu nói: gửi status ngay, nghe thành chữ, gửi transcript, rồi xử lý như user_text."""
+    t0 = time.monotonic()
+    await ws.send_text(Status(id=audio.id, state="thinking").model_dump_json())  # hợp đồng: status trong 1 giây
+    status_ms = round((time.monotonic() - t0) * 1000, 1)
+    voice: VoiceService | None = ws.app.state.voice
+    seconds = len(audio.buf) / (2 * audio.channels * audio.sample_rate)
+    text, heard = "", "not_heard"
+    if audio.dropped_bytes:
+        log.warning("Câu nói %s dài quá %s giây, chỉ nghe phần đầu", audio.id, AUDIO["max_seconds"])
+    if voice is None or voice.stt is None:
+        heard = "voice_off"
+    else:
+        try:
+            text, seconds = await voice.listen_pcm(bytes(audio.buf), audio.sample_rate, audio.channels)
+            heard = "ok" if text else "not_heard"
+        except VoiceError as e:
+            log.warning("Nghe lỗi (%s): %s", e.code, e.text)
+            heard = "voice_off" if e.code == "voice_off" else "not_heard"
+    stt_ms = round((time.monotonic() - t0) * 1000, 1)
+    await ws.send_text(Transcript(id=audio.id, text=text).model_dump_json())
+    if brain.log_conversation:
+        log.info("Nghe câu %s (%.1f giây ghi âm, %.0f ms): %s", audio.id, seconds, stt_ms, text or "(không rõ)")
+    else:
+        log.info("Nghe câu %s (%.1f giây ghi âm, %.0f ms, %d ký tự)", audio.id, seconds, stt_ms, len(text))
+
+    if text:
+        extra = {"input": "voice",
+                 "timings": {"status_ms": status_ms, "stt_ms": stt_ms, "audio_seconds": round(seconds, 2)}}
+        await handle_user_text(ws, UserText(type="user_text", id=audio.id, text=text), brain, session, base_url,
+                               t0=t0, status_sent=True, extra=extra)
+        return
+
+    # Không nghe được gì: nhân vật nói câu xin nói lại, giữ nguyên tư thế (đang ngồi, đang nhảy thì vẫn vậy).
+    cfg = voice_cfg()
+    say = (cfg.get("voice_off_text") if heard == "voice_off" else cfg.get("not_heard_text")) or \
+        "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
+    timings: dict[str, Any] = {"status_ms": status_ms, "stt_ms": stt_ms, "audio_seconds": round(seconds, 2)}
+    voice_url = await make_voice_url(ws.app.state, say, base_url, t0 + TURN_TIMEOUT, timings)
+    out = Reply(id=audio.id, text=say, emotion="neutral", action=session.state.current_action, commands=[],
+                voice_url=voice_url)
+    await ws.send_text(out.model_dump_json())
+    timings["total_ms"] = round((time.monotonic() - t0) * 1000, 1)
+    write_turn({"id": audio.id, "received": f"(giọng nói: {heard})", "input": "voice", "sent": out.model_dump(),
+                "outcome": "reply", "tools": [], "llm_calls": [], "fixes": [], "timings": timings},
+               brain.log_conversation)
 
 
 @app.websocket("/ws")
@@ -343,6 +474,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
         session = new_session()
         log.info("Kết nối mới từ %s", client)
     sessions.attach(host, session)
+    audio: PendingAudio | None = None  # câu nói đang nhận (giữa audio_start và audio_end)
     try:
         while True:
             event = await ws.receive()
@@ -350,7 +482,13 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 break
             raw = event.get("text")
             if raw is None:
-                log.warning("Bỏ qua tin nhị phân từ %s", client)
+                chunk = event.get("bytes")
+                if chunk is None:
+                    continue
+                if audio is None:
+                    log.warning("Bỏ qua khung âm thanh từ %s: chưa có audio_start", client)
+                else:
+                    audio.add(chunk)
                 continue
             msg = parse_incoming(raw)
             if msg is None:
@@ -368,6 +506,18 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 log.info("Nhận interrupt cho lượt %s (chưa xử lý)", msg.id)
             elif isinstance(msg, MusicEnded):
                 await handle_music_ended(ws, session, brain)
+            elif isinstance(msg, AudioStart):
+                if audio is not None:
+                    log.warning("audio_start %s tới khi câu %s chưa có audio_end: bỏ câu cũ", msg.id, audio.id)
+                max_bytes = int(float(AUDIO["max_seconds"]) * msg.sample_rate) * 2 * msg.channels
+                audio = PendingAudio(msg.id, msg.sample_rate, msg.channels, max_bytes)
+                log.info("audio_start %s (%d Hz, %d kênh)", msg.id, msg.sample_rate, msg.channels)
+            elif isinstance(msg, AudioEnd):
+                if audio is None or audio.id != msg.id:
+                    log.warning("Bỏ qua audio_end %s: không có audio_start cùng id", msg.id)
+                    continue
+                done, audio = audio, None
+                await handle_audio_end(ws, done, brain, session, base_url)
     except WebSocketDisconnect:
         pass
     finally:

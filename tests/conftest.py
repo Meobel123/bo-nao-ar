@@ -13,6 +13,8 @@ os.environ["BO_NAO_LOG_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_logs_")
 os.environ["BO_NAO_DATA_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_data_")
 # Test không nạp sẵn mô hình nghe, đọc thật (nặng, chậm).
 os.environ["BO_NAO_VOICE_PRELOAD"] = "0"
+# Test không tự tạo phần nghe, đọc thật; test nào cần thì tự gắn bộ nghe, bộ đọc giả vào app.state.voice.
+os.environ["BO_NAO_VOICE"] = "0"
 
 import pytest  # noqa: E402
 

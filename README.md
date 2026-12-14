@@ -108,7 +108,7 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
   uv run python -m bo_nao.giong tai
   ```
 
-  Rồi khởi động lại server. Trên trang thử: bấm "🎤 Nói", nói một câu, bấm "⏹ Dừng"; tích "🔊 Đọc thành tiếng" để nghe nhân vật đọc câu trả lời. Micro chỉ dùng được khi mở trang bằng `http://localhost:8000` (trình duyệt chặn micro ở địa chỉ mạng không có https). Unity dùng được qua `POST /nghe` và `POST /noi`, xem `PROTOCOL.md`.
+  Rồi khởi động lại server. Trên trang thử: tích "🔊 Đọc thành tiếng", bấm "🎤 Nói", nói một câu, bấm "⏹ Dừng". Trang gửi giọng nói qua WebSocket giống hệt Unity (`audio_start`, khung âm thanh, `audio_end`), hiện chữ server nghe được (`transcript`), rồi phát giọng nhân vật từ `voice_url` trong câu trả lời và ghi độ trễ từ lúc bấm Dừng tới lúc nghe tiếng. Micro chỉ dùng được khi mở trang bằng `http://localhost:8000` (trình duyệt chặn micro ở địa chỉ mạng không có https). File giọng lưu ở `data/giong/`, tự xóa sau 60 phút. Chi tiết cho Unity: xem `PROTOCOL.md`.
 - An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
 ## Chạy kiểm thử

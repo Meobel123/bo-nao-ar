@@ -35,7 +35,8 @@ long_term_memory:
   max_total: 200
 
 voice:
-  # Nghe và nói bằng giọng (tùy chọn). Hai đường web: POST /nghe (WAV → chữ), POST /noi (chữ → WAV).
+  # Nghe và nói bằng giọng. Unity: audio_start, khung âm thanh, audio_end qua WebSocket → transcript;
+  # reply có voice_url (file giọng đọc). Hai đường web POST /nghe, POST /noi chỉ để thử.
   # Tải mô hình một lần: uv run python -m bo_nao.giong tai
   enabled: true
   # Nghe: whisper.cpp, mô hình large-v3-turbo bản nén (khoảng 550 MB).
@@ -68,6 +69,15 @@ voice:
   speed: 1.0
   # Câu dài nhất được đọc (bằng giới hạn câu trả lời trong contract.json).
   max_chars: 300
+  # Gắn voice_url (file giọng đọc wav) vào mỗi reply gửi Unity. Chờ tạo giọng tối đa bấy nhiêu giây;
+  # quá giờ hoặc lỗi thì gửi reply không có voice_url (Unity chỉ hiện phụ đề).
+  reply_voice: true
+  reply_voice_timeout_seconds: 5
+  # File giọng lưu ở data/giong/, tự xóa sau bấy nhiêu phút.
+  reply_voice_keep_minutes: 60
+  # Câu nhân vật nói khi không nghe rõ (im lặng, ồn) hoặc phần nghe đang tắt.
+  not_heard_text: "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
+  voice_off_text: "Lúc này mình chưa nghe được giọng nói, bạn gõ chữ giúp mình nhé."
 
 session:
   # Rớt mạng rồi nối lại trong bấy nhiêu giây thì vẫn giữ lịch sử và trạng thái nhân vật.

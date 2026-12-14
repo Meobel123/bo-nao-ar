@@ -35,6 +35,7 @@ COMMANDS: frozenset[str] = frozenset(CONTRACT["commands"])
 STATUS_STATES: frozenset[str] = frozenset(CONTRACT["status_states"])
 ERROR_CODES: frozenset[str] = frozenset(CONTRACT["error_codes"])
 REPLY_MAX_CHARS: int = CONTRACT["limits"]["reply_max_chars"]
+AUDIO: dict[str, Any] = CONTRACT["audio"]
 
 
 def _check_in(value: str, allowed: frozenset[str], what: str) -> str:
@@ -70,13 +71,27 @@ class Ping(_Incoming):
     type: Literal["ping"]
 
 
+class AudioStart(_Incoming):
+    """Bắt đầu một câu nói. Sau tin này là các khung nhị phân PCM 16 bit, rồi audio_end cùng id."""
+    type: Literal["audio_start"]
+    id: str = Field(min_length=1)
+    format: Literal["pcm16"] = "pcm16"
+    sample_rate: int = Field(default=AUDIO["sample_rate"], ge=8000, le=48000)
+    channels: int = Field(default=AUDIO["channels"], ge=1, le=2)
+
+
+class AudioEnd(_Incoming):
+    type: Literal["audio_end"]
+    id: str = Field(min_length=1)
+
+
 IncomingMessage = Annotated[
-    Union[UserText, Interrupt, MusicEnded, Ping], Field(discriminator="type")
+    Union[UserText, Interrupt, MusicEnded, Ping, AudioStart, AudioEnd], Field(discriminator="type")
 ]
 _incoming_adapter: TypeAdapter[IncomingMessage] = TypeAdapter(IncomingMessage)
 
 
-def parse_incoming(raw: str) -> UserText | Interrupt | MusicEnded | Ping | None:
+def parse_incoming(raw: str) -> UserText | Interrupt | MusicEnded | Ping | AudioStart | AudioEnd | None:
     """Đọc một tin văn bản từ Unity. Trả None nếu tin sai khuôn hoặc loại lạ."""
     try:
         data = json.loads(raw)
@@ -136,6 +151,16 @@ class Reply(_Outgoing):
     emotion: str
     action: str
     commands: list[Command] = Field(default_factory=list)
+    # Tùy chọn: địa chỉ file giọng đọc (wav). Không có thì Unity chỉ hiện phụ đề, và trường này không được gửi.
+    voice_url: str | None = Field(default=None, pattern=r"^https?://")
+
+    def model_dump(self, **kw: Any) -> dict[str, Any]:
+        kw.setdefault("exclude_none", True)
+        return super().model_dump(**kw)
+
+    def model_dump_json(self, **kw: Any) -> str:
+        kw.setdefault("exclude_none", True)
+        return super().model_dump_json(**kw)
 
     @field_validator("emotion")
     @classmethod
@@ -158,3 +183,10 @@ class Error(_Outgoing):
     @classmethod
     def _code_in_contract(cls, v: str) -> str:
         return _check_in(v, ERROR_CODES, "Mã lỗi")
+
+
+class Transcript(_Outgoing):
+    """Chữ server nghe được từ một câu nói (audio_start … audio_end). Rỗng là không nghe rõ."""
+    type: Literal["transcript"] = "transcript"
+    id: str = Field(min_length=1)
+    text: str = Field(max_length=1000)
