@@ -29,3 +29,11 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.uv]
+# Bắt uv chỉ chọn phiên bản có gói cài sẵn cho Windows 64 bit (máy chạy server chính) và Mac.
+# Thiếu dòng này, uv từng chọn nvidia-cublas-cu12 12.9.3.13, bản không có gói cho Windows.
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
