@@ -11,12 +11,85 @@
 - Công cụ 2 (tra cứu internet bằng Tavily): code và test xong. Đã thử thật.
 - Công cụ 2 và 3: người dùng đã commit ("Giai đoạn 4", "Giai đoạn 5"). Công cụ 3 (phát nhạc): Đã thử thật với nhạc tự có; **Jamendo báo client ID không hợp lệ (mã 5)**, người dùng cần kiểm tra lại `JAMENDO_CLIENT_ID` trong `.env`.
 - Bộ nhớ dài hạn: xong, đã commit ("Giai đoạn 6", `d7ebc2e`). Phần chuẩn bị chỗ cắm cho đèn, quạt đã commit ("giai đoạn 7", `e83fb57`). Cả hai đã đẩy lên GitHub. `uv run pytest`: 392 test qua. Đã thử thật với Gemini. Ký ức ở `data/ky_uc.sqlite`, xem bằng `uv run python -m bo_nao.ky_uc`.
-- Giai đoạn 8 (nghe và nói bằng giọng): code và test xong, **chưa commit**. `uv run pytest`: 423 passed. Giọng đọc đã đổi sang VieNeu-TTS v3 Turbo, giọng "Thục Đoan" (người dùng chọn), Piper vẫn dùng được qua `tts_engine: piper`. Mô hình ở `mo_hinh/` (không lên git), tải bằng `uv run python -m bo_nao.giong tai`. Người dùng đang thử micro trên điện thoại.
-- Việc tiếp theo: người dùng thử micro trên điện thoại và nghe giọng Thục Đoan trên trang chat, commit; báo chủ dự án hai đường `/nghe`, `/noi` (tùy chọn, WAV của `/noi` giờ là 48 kHz), giấy phép GPL của piper-tts và việc nguồn dữ liệu của VieNeu chưa rõ; kiểm tra lại `JAMENDO_CLIENT_ID`; báo chủ dự án về `bad_output`, dòng ghi công Open-Meteo, việc lượt có tra cứu thì không có lệnh, cách gửi idle khi `music_ended` và việc hiện tên bài, tác giả khi phát nhạc (xem cuối `PROTOCOL.md`). Sau đó: công cụ tiếp theo, khi được giao.
+- **Chủ dự án gửi bản giao việc V2** (`docs/BAN_GIAO_VIEC_V2.pdf`, 2026-12-14). Từ nay làm theo bản này. Danh sách đã đạt, chưa ổn, chưa làm: xem mục "Đối chiếu bản giao việc V2" bên dưới.
+- Giai đoạn 8 (nghe và nói bằng giọng, tức mốc 7 của V2): đã commit (`f8ee2b7`), nhưng **chưa theo hợp đồng giọng nói của V2** (xem mục B1 bên dưới). `uv run pytest`: 423 passed. Giọng đọc đã đổi sang VieNeu-TTS v3 Turbo, giọng "Thục Đoan" (người dùng chọn), Piper vẫn dùng được qua `tts_engine: piper`. Mô hình ở `mo_hinh/` (không lên git), tải bằng `uv run python -m bo_nao.giong tai`. 
+- Việc tiếp theo: gửi chủ dự án các câu hỏi mới (11 đến 18) bên dưới; chờ người dùng giao việc tiếp theo từ danh sách đối chiếu V2. Việc còn treo từ trước: báo chủ dự án hai đường `/nghe`, `/noi` (tùy chọn, WAV của `/noi` giờ là 48 kHz), giấy phép GPL của piper-tts và việc nguồn dữ liệu của VieNeu chưa rõ; kiểm tra lại `JAMENDO_CLIENT_ID`; báo chủ dự án về `bad_output`, dòng ghi công Open-Meteo, việc lượt có tra cứu thì không có lệnh, cách gửi idle khi `music_ended` và việc hiện tên bài, tác giả khi phát nhạc (xem cuối `PROTOCOL.md`). Sau đó: công cụ tiếp theo, khi được giao.
 - **Giai đoạn 7 (đèn, quạt qua Home Assistant): tạm hoãn, làm sau khi bàn giao** (người dùng quyết định ngày 2026-12-13). Code đã chuẩn bị sẵn chỗ cắm, xem mục "Cách thêm công cụ control_device sau này" bên dưới.
 - Bộ 20 câu thử: `tests/cau_thu_20.txt`, chạy bằng `uv run python -m bo_nao.cau_thu`, báo cáo ở `logs/cau_thu/`.
 - Chưa làm (để sau): xử lý `interrupt`; chỉnh thêm giọng (câu buồn nặng còn chép y ví dụ, chuyện cười hơi nhạt) khi chủ dự án gửi persona thật.
 - Lưu ý: có lượt Gemini mất 8,5 giây (bình thường 1 đến 1,6 giây). Nếu hay chậm như vậy thì cân nhắc giảm thời gian chờ hoặc đổi mô hình.
+
+## Đối chiếu bản giao việc V2 (2026-12-14)
+
+Tài liệu chính từ nay là `docs/BAN_GIAO_VIEC_V2.pdf` (bản cũ `docs/BAN_GIAO_VIEC.md` giữ để tham khảo). Bản V2 thêm: giọng nói đi qua WebSocket (`audio_start`, khung âm thanh, `audio_end`, `transcript`, `voice_url`), lộ trình 9 mốc có tiêu chí nghiệm thu, mục "Cách làm việc chung" và danh sách 12 điều chưa quyết định.
+
+**Quyết định của người dùng (2026-12-14):**
+- Giọng đọc dùng VieNeu (giọng Thục Đoan), không dùng Piper. Vẫn trả file wav qua trường `voice_url` đúng hợp đồng.
+- Mốc 8 (nhà thông minh) vẫn tạm hoãn.
+- Phần đã làm và ổn thì giữ nguyên, không viết lại. Không đổi cấu trúc thư mục khi chưa hỏi người dùng.
+
+**Số mốc trong V2 khác số giai đoạn trong nhật ký này:**
+
+| Mốc V2 | Trong nhật ký |
+|---|---|
+| 1. Khung server và hợp đồng | Giai đoạn 1 |
+| 2. Trò chuyện thật | Giai đoạn 2 |
+| 3. Thời tiết | Công cụ 1 |
+| 4. Tra internet | Công cụ 2 |
+| 5. Phát nhạc | Công cụ 3 |
+| 6. Ghép với Unity | chưa làm |
+| 7. Giọng nói | Giai đoạn 8 |
+| 8. Nhà thông minh | Giai đoạn 7, tạm hoãn |
+| 9. Bộ nhớ dài hạn | Giai đoạn 6 |
+
+### A. Đã đạt (giữ nguyên)
+
+**Hợp đồng và kiểm tra đầu ra**
+- Hợp đồng WebSocket phần chữ: `user_text`, `ping`, `music_ended`, `status`, `reply`, `error`; `contract.json` dùng chung.
+- Gửi `status` trong 1 giây; quá 15 giây thì gửi `error` mã `llm_timeout`.
+- Cổng kiểm tra đủ 6 bước (`bo_nao/gate.py`): đọc JSON, kiểm trường, đổi cảm xúc và hành động lạ, làm sạch chữ và cắt khoảng 200 ký tự, kiểm lệnh, kiểm quy tắc nhảy và ngồi. Có test với hơn 5 kiểu đầu ra xấu.
+- Dùng đầu ra có cấu trúc (`responseJsonSchema`, `bo_nao/llm.py`).
+- Xử lý lỗi: JSON hỏng thì thử lại một lần; lỗi 429 thì chờ, thử lại tối đa hai lần rồi gửi `rate_limited`; mất mạng thì gửi `offline`; Unity gửi tin sai khuôn thì bỏ qua và ghi log; rớt kết nối thì giữ phiên 5 phút.
+
+**Tính cách, trò chuyện, nhật ký chạy**
+- `persona.yaml` khoảng 570 từ (dưới 800), 10 ví dụ, có quy tắc và ví dụ cho trường hợp người dùng buồn nặng.
+- Lời nhắc hệ thống đúng thứ tự 5 phần. Trả lời theo ngôn ngữ người dùng. Bộ nhớ ngắn hạn có tóm tắt phần cũ.
+- Log từng lượt: tin nhận, công cụ đã gọi, đầu ra thô, đầu ra đã sửa, thời gian. Không ghi khóa API; tắt ghi nội dung được bằng `log_conversation`.
+- Bộ 20 câu thử, có đo tỷ lệ JSON hợp lệ ngay lần đầu và thời gian trả lời.
+
+**Công cụ**
+- Mốc 3, thời tiết: Open-Meteo, bảng mã WMO, lưu tạm 12 phút, thử lại một lần, không bịa số.
+- Mốc 4, tra internet: Tavily, `status: searching`, tối đa 2 lần tra trong khoảng 12 giây, lưu tạm 10 phút, đếm lượt mỗi tháng, chặn tên miền. Lượt có tra cứu thì khóa bằng code mọi lệnh điều khiển.
+- Mốc 5, phát nhạc: nhạc tự có và Jamendo, đủ 3 lệnh, điệu nhảy theo nhạc, gửi `idle` khi nhận `music_ended`, không tìm thấy bài thì nói thật.
+- Mốc 9, bộ nhớ dài hạn: SQLite, tối đa 5 điều mỗi phiên, chèn điều liên quan vào lời nhắc, xóa thật khi được bảo quên.
+
+**Kỹ thuật chung**
+- Python 3.12, FastAPI, pydantic, httpx, pytest. Đổi LLM qua lớp `LLMClient`; mô hình `gemini-3.1-flash-lite`.
+- Toàn bộ test chạy bằng một lệnh, dùng LLM giả (423 passed).
+- `.env.example` đủ biến, kể cả Home Assistant. Server lắng nghe trên `0.0.0.0`; README có hướng dẫn tường lửa Windows.
+- Chỗ cắm sẵn cho `control_device`; trạng thái `controlling_device` đã có trong hợp đồng.
+
+### B. Đã làm nhưng chưa đúng hoặc chưa ổn
+
+1. **Giọng nói chưa theo hợp đồng V2.** Hiện giọng đi qua hai đường HTTP `/nghe` và `/noi`. V2 yêu cầu `audio_start`, khung nhị phân, `audio_end` trên WebSocket; server trả `transcript`, rồi `status` và `reply` như thường; `reply` có `voice_url` trỏ tới file wav do server tạo. Cần làm: nhận khung nhị phân trong `bo_nao/app.py`; tạo wav bằng VieNeu (đã có `VieNeuTTS` trong `bo_nao/giong.py`); lưu file và phục vụ qua một địa chỉ web, giống cách `/nhac/` đang làm; thêm các tin mới vào `contract.json` và `PROTOCOL.md`.
+2. **`PROTOCOL.md` chưa theo V2.** Chưa có số phiên bản ở đầu file (`contract.json` đang ghi 0.2.0); còn ghi "chép nguyên văn từ BAN_GIAO_VIEC.md"; thiếu phần giọng nói của V2.
+3. **Tài liệu còn ghi giọng đọc là Piper.** Cấu hình vẫn cho chọn Piper. Theo quyết định của người dùng: chỉ dùng VieNeu, ghi rõ trong tài liệu. Gỡ hẳn `piper-tts` hay không: hỏi người dùng khi làm.
+4. **Mốc 2 mới thử một mô hình.** V2 yêu cầu chạy bộ 20 câu trên 2 hoặc 3 mô hình rồi chọn theo số liệu.
+5. **Đo thời gian mới làm trên máy Mac.** Tiêu chí mốc 7 đòi đo độ trễ từ lúc thả nút đến lúc nghe tiếng đầu tiên: chưa đo. Chưa thử trên máy Windows (ở đó whisper chạy bằng CPU).
+6. **Jamendo báo client ID không hợp lệ.** Chưa thử thật được phần nhạc tìm trên mạng.
+7. **Tin server tự gửi sau `music_ended`** đang dùng id `server-N`. Quyết định tạm, chờ chủ dự án chốt.
+8. **Persona** còn chép y ví dụ ở câu buồn nặng, và chuyện cười hơi nhạt. Chờ nội dung thật từ chủ dự án.
+
+### C. Chưa làm
+
+1. Mốc 7 theo hợp đồng V2: tin `audio_start`, `audio_end`, `transcript`, trường `voice_url` (xem B1).
+2. Xử lý `interrupt` (hủy lượt đang chạy). V2 cho phép bỏ qua lúc đầu; hiện chỉ ghi log.
+3. Công cụ `tools/chat_cli.py`: chat bằng dòng lệnh, in ra `text`, `emotion`, `action`, `commands`. Hiện chỉ có trang web thử.
+4. README ngắn trong mỗi thư mục (hiện chỉ có README ở gốc).
+5. Mốc 6, ghép với Unity: phối hợp với chủ dự án.
+6. Mốc 8, nhà thông minh: **tạm hoãn** theo quyết định của người dùng.
+7. Brave Search làm phương án dự phòng: chưa làm, chỉ cần nếu Tavily không đủ.
+8. Bản thử ngắn cho mỗi mốc (ảnh hoặc đoạn quay) kèm kết quả 20 câu thử, để báo chủ dự án.
 
 ## Cách thêm công cụ control_device sau này (giai đoạn 7)
 
@@ -35,12 +108,20 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
 2. Khi Unity gửi `ping`, server có cần trả lời không, và trả bằng tin gì (đề xuất `{"type": "pong"}`)?
 3. Tin server tự gửi mà không trả lời câu nào (ví dụ gửi `action: idle` sau `music_ended`, vốn không có `id`): dùng `type` gì, `id` để trống hay bỏ hẳn? (Tạm thời: gửi `reply` với id `server-1`, `server-2`…, xem `PROTOCOL.md`.)
 4. Nối lại sau khi rớt mạng: đặc tả muốn giữ phiên 5 phút, nhưng hợp đồng chưa có trường nào để nhận ra "đây là cùng một người vừa rớt mạng". Hiện server tạm nhận diện theo địa chỉ IP. Có thêm trường (ví dụ `session_id`) không?
-5. `contract.json` "dùng chung": Unity có đọc cùng file này không? Bản gốc nằm ở kho của ai?
-6. Danh sách cảm xúc "có thể đổi trước khi chốt": khi nào chốt?
+5. ~~`contract.json` "dùng chung": Unity có đọc cùng file này không? Bản gốc nằm ở kho của ai?~~ **V2 đã trả lời:** hai bên làm trong một kho mã chung, `contract.json` là file dùng chung.
+6. Danh sách cảm xúc "có thể đổi trước khi chốt": khi nào chốt? (V2: chủ dự án sẽ báo khi khuôn mặt và animation xong.)
 7. Danh sách mã lỗi trong `error` (hiện có `llm_timeout`, `rate_limited`, `offline`, và mới thêm `bad_output`): Unity có xử lý riêng từng mã không, hay chỉ đọc `text`? Chủ dự án có đồng ý thêm `bad_output` không?
-8. Tên nhân vật, cách xưng hô (đặc tả có chỗ dùng "mình", có chỗ dùng "em") và nội dung thật của `persona.yaml`.
+8. Tên nhân vật, cách xưng hô (đặc tả có chỗ dùng "mình", có chỗ dùng "em") và nội dung thật của `persona.yaml`. (Nằm trong danh sách 12 điều chưa quyết định của V2, xem câu 17.)
 9. Ai tạo khóa API Gemini, và dùng gói miễn phí khi thử nghiệm có được không (gói miễn phí cho phép Google dùng nội dung trò chuyện)?
 10. Nơi mặc định cho thời tiết: người dùng tạm chọn Thành phố Hồ Chí Minh. Chủ dự án xác nhận lại? Ứng dụng có chịu hiện dòng ghi công Open-Meteo không?
+11. **Cấu trúc kho.** V2 đề xuất `server/app/…`, `server/config/`, `server/tests/`, `server/tools/chat_cli.py`; hiện là `bo_nao/`, `config/`, `tests/` ở gốc kho. Có bắt buộc đổi không? (Người dùng dặn không đổi khi chưa hỏi.)
+12. **Giọng đọc.** Bên mình dùng VieNeu thay Piper: tự nhiên hơn, giấy phép Apache-2.0, nhưng nguồn dữ liệu huấn luyện chưa rõ (nếu bán sản phẩm nên hỏi tác giả). File wav 48 kHz: Unity có chịu tần số này không, hay cần 22050 hoặc 16000 Hz?
+13. **`voice_url`.** Gửi ngay trong `reply` (phải chờ tạo giọng khoảng 1 giây), hay gửi `reply` trước rồi gửi `voice_url` trong một tin sau? File giọng giữ trên server bao lâu?
+14. **Âm thanh gửi lên.** Mỗi khung nhị phân dài bao nhiêu? Một lần nói dài tối đa bao lâu (đề xuất 30 giây)? Nghe ra chữ rỗng (im lặng) thì gửi `transcript` rỗng và bỏ qua lượt, được không?
+15. **Hai đường HTTP `/nghe`, `/noi`** (đã có, trang thử đang dùng): giữ làm phần thêm hay bỏ?
+16. **Số phiên bản hợp đồng.** V2 muốn ghi số phiên bản ở đầu `PROTOCOL.md`. Đề xuất dùng chung số với `contract.json` (đang 0.2.0), tăng lên 0.3.0 khi thêm phần giọng nói.
+17. **12 điều chưa quyết định trong V2:** tên nhân vật và cách xưng hô; persona chi tiết và 6 đến 10 ví dụ; mức thân mật và giới hạn nội dung; nhạc phát trên điện thoại hay loa máy tính; nút nói nhấn giữ hay nghe liên tục; server chạy ở đâu (máy Windows có phải máy chạy chính?); LLM qua API hay chạy trên máy; mức chi tối đa mỗi tháng; nơi mặc định cho thời tiết; loại thiết bị nhà thông minh; có cần tiếng Anh không; danh sách cảm xúc và hành động cuối cùng.
+18. **Thử thêm mô hình (mốc 2).** Muốn so mô hình nào ngoài `gemini-3.1-flash-lite`? Có card 16 GB để thử mô hình chạy ngay trên máy không?
 
 ## Lịch sử
 
@@ -62,3 +143,4 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
 - 2026-12-13: Giai đoạn 8, nghe và nói bằng giọng. Người dùng chọn: hai đường web riêng (`POST /nghe` WAV → chữ, `POST /noi` chữ → WAV), WebSocket không đổi; mô hình "nghe tốt". Cài `pywhispercpp` 1.5.1 (giấy phép MIT) và `piper-tts` 1.9.1 (giấy phép **GPL-3.0**, đã ghi trong PROTOCOL.md) bằng `uv add`, cả hai có bản dựng sẵn cho máy Mac, không cần cài gì ngoài dự án. Tải về `mo_hinh/`: `ggml-large-v3-turbo-q5_0.bin` (574 MB, ggerganov/whisper.cpp) và `vi_VN-vais1000-medium.onnx` (63 MB, rhasspy/piper-voices, giấy phép MIT), kiểm tra kích thước và mã sha256; mất khoảng 15 phút. File mới `bo_nao/giong.py`: lớp khung `SpeechToText`, `TextToSpeech` (đổi bộ nghe, bộ đọc được); đọc WAV 16 bit mọi tần số, đổi về 16 kHz mono; im lặng thì trả rỗng không gọi whisper; bỏ câu whisper hay tự bịa ("Hẹn gặp lại các bạn trong những video tiếp theo"…, danh sách trong `config/settings.yaml` mục `voice`); chữ đem đọc qua `clean_text` (31°C → 31 độ C, bỏ địa chỉ web); mỗi lúc chỉ một lần nghe, một lần đọc; thiếu mô hình thì trả lỗi `voice_off` kèm lệnh tải, server vẫn chạy; mô hình nạp sẵn ở luồng riêng khi server khởi động (test tắt việc này bằng `BO_NAO_VOICE_PRELOAD=0`). Trang thử: nút "🎤 Nói" (ghi âm bằng Web Audio, đổi WAV 16 kHz ngay trong trình duyệt, tự dừng sau 30 giây) và công tắc "🔊 Đọc thành tiếng" (nhạc nhỏ lại khi nhân vật nói). Micro chỉ dùng được ở `http://localhost` hoặc https; trên Android Chrome có thể bật thử bằng `chrome://flags/#unsafely-treat-insecure-origin-as-secure`. Kết quả: 420 passed (thêm `tests/test_giong.py`; có test vòng thật Piper đọc rồi whisper nghe lại, chỉ chạy khi đã tải mô hình). Thử thật trên máy M4: `/noi` một câu 4,8 giây đọc mất 0,1 đến 0,3 giây; `/nghe` câu đó mất 1,1 đến 1,4 giây và nghe đúng từng chữ ("Chào bạn, hôm nay trời ở Sài Gòn khoảng 31 độ C, có thể mưa vào buổi chiều đó nha."); file im lặng trả chữ rỗng. Micro thật do người dùng tự thử.
 - 2026-12-13: Chọn giọng đọc nữ. Thử hai giọng Piper còn lại: `25hours_single` và `vivos` (65 người) đọc sai dấu với piper-tts 1.9 (thiếu ký hiệu thanh điệu), whisper nghe lại chỉ đúng 11 đến 15 trên 24 từ, loại. Tìm giọng khác: chọn VieNeu-TTS v3 Turbo (Apache-2.0, chạy ONNX trên máy, không cần PyTorch, 48 kHz, 11 giọng nữ). Cài `vieneu` 3.8.7 bằng `uv add`; mô hình 581 MB tải vào `mo_hinh/hf_cache/`. Trang nghe thử `mo_hinh/nghe_thu/nghe_thu_vieneu.html`: cả 11 giọng nữ whisper nghe lại đúng 21 đến 24 trên 24 từ, mỗi câu tạo mất khoảng 1 giây. Người dùng chọn **Thục Đoan** (nữ, miền Nam, kể chuyện). Code: lớp `VieNeuTTS` trong `bo_nao/giong.py`, chọn bộ đọc bằng `voice.tts_engine` (vieneu hoặc piper), giọng ở `voice.vieneu.voice`; lệnh `tai` tải luôn VieNeu; server chạy không gọi mạng (HF_HUB_OFFLINE). Thử thật trên server: nạp giọng 0,8 giây, câu 25 ký tự đọc 0,4 giây, câu 67 ký tự 0,9 giây. Test: 423 passed (thêm test chọn bộ đọc, báo thiếu mô hình, và test thật Thục Đoan đọc rồi whisper nghe lại). Sửa PROTOCOL: giọng vais1000 là CC BY 4.0 (không phải MIT); `/noi` giờ trả WAV 48 kHz. Người dùng đồng ý xóa hai giọng Piper không dùng (`vi_VN-25hours_single-low`, `vi_VN-vivos-x_low`, 91 MB): đã xóa.
 - 2026-12-13: Chuẩn bị chuyển sang máy chủ Windows. Rà toàn bộ file trong git: không còn đường dẫn viết cứng (mọi đường dẫn tính từ thư mục dự án qua `PROJECT_DIR`; đường dẫn trong `config/settings.yaml` dạng `mo_hinh/...` dùng được trên Windows). Mọi file văn bản đọc, ghi bằng UTF-8; thêm ép UTF-8 cho cửa sổ dòng lệnh ở `bo_nao/__main__.py` và `bo_nao/cau_thu.py` (Windows có thể không in được tiếng Việt). Kiểm tra `uv.lock`: cả 95 gói đều có bản dựng sẵn cho Windows và Python 3.12 (pywhispercpp, piper-tts, onnxruntime, vieneu…), riêng uvloop chỉ dành cho Mac, Linux và tự bỏ qua trên Windows. `.env.example` đủ các biến code đọc; thêm hai biến tùy chọn `BO_NAO_DATA_DIR`, `BO_NAO_LOG_DIR`. README có mục "Cài trên máy Windows mới" (git, uv, `uv sync`, `.env`, tải mô hình, pytest, tường lửa, những thứ phải tự chép: `.env`, `data/`, `nhac/`). Chưa thử thật trên máy Windows. Lưu ý: trên Windows whisper chạy bằng CPU, có thể chậm hơn máy Mac. 423 passed.
+- 2026-12-14: Chủ dự án gửi bản giao việc V2 (`docs/BAN_GIAO_VIEC_V2.pdf`, 20 trang). Đọc và so với bản cũ và code: V2 thêm giọng nói qua WebSocket (`audio_start`, khung âm thanh, `audio_end`, `transcript`, `voice_url`), lộ trình 9 mốc có tiêu chí nghiệm thu, cách làm việc chung (cấu trúc kho đề xuất, `chat_cli.py`, số phiên bản ở đầu PROTOCOL.md, README mỗi thư mục) và 12 điều chưa quyết định. Ghi danh sách đã đạt, chưa ổn, chưa làm (mục "Đối chiếu bản giao việc V2") và 8 câu hỏi mới (11 đến 18). Người dùng quyết định: giọng đọc dùng VieNeu, không dùng Piper, vẫn trả wav qua `voice_url`; mốc 8 vẫn hoãn; giữ nguyên phần đã ổn, không đổi cấu trúc thư mục khi chưa hỏi. Chưa sửa code.
