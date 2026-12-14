@@ -136,13 +136,26 @@ Danh sách cảm xúc, hành động và lệnh được giữ trong một tệp
 
 ---
 
+## Cách server xử lý interrupt
+
+(Từ ngày 2026-12-15. Đúng mô tả trong bản giao việc V2: "server hủy lượt đang xử lý". Khuôn tin không đổi, số phiên bản không đổi.)
+
+Unity gửi `{"type": "interrupt", "id": "<id của lượt muốn hủy>"}` khi người dùng nói chen.
+
+- Lượt đó đang xử lý (AI đang nghĩ, đang tra cứu, đang tạo giọng): server hủy, **không gửi `reply` hay `error` nào cho id đó**. Lượt bị hủy không vào bộ nhớ trò chuyện, không đổi tư thế nhân vật, không có lệnh nào được gửi.
+- Lượt đó còn chờ sau một lượt khác: server bỏ khỏi hàng, cũng không gửi gì (kể cả `status`).
+- Người dùng đang nói dở (đã có `audio_start`, chưa có `audio_end` cùng id): server bỏ câu nói đó; `audio_end` tới sau sẽ bị bỏ qua.
+- Server đang gửi `reply` của lượt đó: quá muộn để hủy, `reply` vẫn tới. Unity tự quyết định có cho nhân vật nói câu đó không.
+- Không có lượt nào với id đó: chỉ ghi log.
+
+Các câu vẫn được trả lời lần lượt theo thứ tự gửi, như trước. Sau `interrupt`, Unity gửi câu mới như bình thường. Lưu ý: việc công cụ đã làm xong trước khi hủy thì không quay lại được (ví dụ người dùng bảo "quên chuyện đó" và ký ức đã bị xóa).
+
 ## Quyết định tạm, chờ chủ dự án chốt
 
 Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo cách tạm này cho tới khi chủ dự án trả lời:
 
 - Địa chỉ kết nối: `ws://<địa chỉ máy chạy server>:8000/ws`. Cổng đổi được bằng biến `PORT` trong `.env`.
 - `ping`: server ghi nhận vào log, **chưa trả lời**.
-- `interrupt`: server ghi nhận vào log, chưa làm gì thêm (chưa có lượt chạy lâu để hủy).
 - Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.
 - Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang có nhạc).
 - `music_ended`: server ghi nhận đã hết nhạc. Nếu nhân vật đang nhảy, server gửi một `reply` bình thường với **`id` do server tự đặt** (`server-1`, `server-2`… đếm theo phiên), câu ngắn (ví dụ "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?"), `action: idle`, `commands: []`. Khuôn tin không đổi; chủ dự án chốt cách khác (câu hỏi số 3) thì sửa lại. Nhân vật không nhảy (ví dụ đang ngồi) thì không gửi gì.

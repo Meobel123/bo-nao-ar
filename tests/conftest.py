@@ -9,8 +9,12 @@ import tempfile
 from typing import Any
 
 # Test ghi log vào thư mục tạm, không lẫn vào logs/ thật. Phải đặt trước khi import bo_nao.
-os.environ["BO_NAO_LOG_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_logs_")
-os.environ["BO_NAO_DATA_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_data_")
+# File này có thể bị nạp hai lần (pytest nạp "conftest", test lại import "tests.conftest"):
+# chỉ tạo thư mục tạm ở lần đầu, nếu không server ghi một nơi mà test đọc một nẻo.
+if os.environ.get("_BO_NAO_TEST_DIRS") != "1":
+    os.environ["BO_NAO_LOG_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_logs_")
+    os.environ["BO_NAO_DATA_DIR"] = tempfile.mkdtemp(prefix="bo_nao_test_data_")
+    os.environ["_BO_NAO_TEST_DIRS"] = "1"
 # Test không nạp sẵn mô hình nghe, đọc thật (nặng, chậm).
 os.environ["BO_NAO_VOICE_PRELOAD"] = "0"
 # Test không tự tạo phần nghe, đọc thật; test nào cần thì tự gắn bộ nghe, bộ đọc giả vào app.state.voice.

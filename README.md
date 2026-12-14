@@ -2,6 +2,25 @@
 
 Server Python làm "bộ não" cho nhân vật AR: nhận câu người dùng nói từ ứng dụng Unity qua WebSocket, rồi trả về câu trả lời kèm một cảm xúc và một hành động. Đặc tả đầy đủ ở `docs/BAN_GIAO_VIEC.md`, tiến độ ở `NHAT_KY.md`.
 
+## Cấu trúc thư mục
+
+| Thư mục, file | Nội dung |
+|---|---|
+| `bo_nao/` | Mã nguồn server (xem `bo_nao/README.md`); công cụ AI ở `bo_nao/tools/` |
+| `config/` | Cấu hình: mô hình, tính cách nhân vật, nơi mặc định cho thời tiết (xem `config/README.md`) |
+| `tests/` | Kiểm thử tự động và bộ 20 câu thử (xem `tests/README.md`) |
+| `web/` | Trang thử trên trình duyệt (xem `web/README.md`) |
+| `docs/` | Bản giao việc, báo cáo tiến độ (xem `docs/README.md`) |
+| `contract.json`, `PROTOCOL.md` | Hợp đồng giao tiếp dùng chung với Unity |
+| `NHAT_KY.md` | Nhật ký tiến độ và việc tiếp theo |
+| `.env` (tự tạo từ `.env.example`) | Khóa API và bí mật, không lên git |
+
+Các thư mục tạo ra khi chạy, **không lên git** (khi chuyển máy phải tự chép nếu muốn giữ):
+- `data/`: ký ức dài hạn (`ky_uc.sqlite`), số lượt tra cứu đã dùng, file giọng đọc tạm (`giong/`, tự xóa sau 60 phút).
+- `logs/`: `server.log`, `turns.jsonl` (mỗi lượt một dòng), báo cáo câu thử (`cau_thu/`).
+- `nhac/`: file mp3 tự có và `danh_sach.yaml` (tên bài, giấy phép).
+- `mo_hinh/`: mô hình nghe và giọng đọc, tải lại được bằng `uv run python -m bo_nao.giong tai`.
+
 ## Cài trên máy Windows mới
 
 Làm trong **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter). Chép từng lệnh dưới đây, dán vào rồi bấm Enter.
