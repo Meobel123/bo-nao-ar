@@ -92,6 +92,7 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
 - Đổi cổng: điền `PORT=` trong `.env`.
 - Log nằm ở `logs/server.log` (nhật ký chạy chung) và `logs/turns.jsonl` (mỗi lượt trò chuyện một dòng: câu nhận được, đầu ra thô của AI, những gì đã sửa, câu gửi đi, thời gian). Muốn không ghi nội dung trò chuyện: đặt `log_conversation: false` trong `config/settings.yaml`. Khóa API không bao giờ được ghi vào log.
 - Cần khóa Gemini trong `.env` (`LLM_API_KEY=`). Tên mô hình và các thiết lập khác ở `config/settings.yaml`; tính cách nhân vật ở `config/persona.yaml`. Sửa xong thì tắt và chạy lại server.
+- Mô hình dự phòng: khi mô hình chính hết lượt gọi (lỗi 429), Google quá tải (lỗi 503) hoặc quá 6,5 giây chưa trả lời, server tự hỏi mô hình dự phòng (`fallback_model` trong mục `llm` của `config/settings.yaml`, đang là `gemini-3.5-flash-lite`), dùng nó 5 phút rồi mới thử lại mô hình chính. Khóa sai hay mất mạng thì không đổi. Để trống `fallback_model` thì tắt. Mỗi lượt dùng mô hình nào ghi ở trường `model` trong `logs/turns.jsonl`.
 - Khuôn tin nhắn với Unity: xem `PROTOCOL.md` và `contract.json`.
 - Thời tiết: nhân vật tự lấy từ Open-Meteo (miễn phí, không cần khóa). Nơi mặc định (khi hỏi mà không nói nơi nào) ở `config/location.yaml`, hiện là Thành phố Hồ Chí Minh. Kết quả được nhớ tạm 12 phút cho mỗi nơi.
 - Tra cứu internet: nhân vật tự tra bằng Tavily khi cần tin mới (tin tức, giá cả, kết quả trận đấu…). Cần khóa Tavily: đăng ký miễn phí ở tavily.com (1.000 lượt mỗi tháng, không cần thẻ), dán khóa vào dòng `TAVILY_API_KEY=` trong `.env`. Số lượt đã dùng trong tháng ghi ở `data/search_usage.json`; hết lượt thì nhân vật nói thật là chưa tra được. Danh sách trang bị chặn và các giới hạn nằm ở mục `search` trong `config/settings.yaml`.
@@ -125,4 +126,12 @@ Dùng sau mỗi lần sửa `config/persona.yaml`, để xem giọng nhân vật
 uv run python -m bo_nao.cau_thu
 ```
 
-Mất khoảng 2 phút (nghỉ 4 giây giữa các câu để không vượt giới hạn gói miễn phí). Báo cáo ghi vào `logs/cau_thu/`, tên file có ngày giờ và tên mô hình. Thử mô hình khác: thêm `--model ten-mo-hinh`.
+Mất khoảng 2 phút (nghỉ 4 giây giữa các câu để không vượt giới hạn gói miễn phí). Báo cáo ghi vào `logs/cau_thu/`, tên file có ngày giờ và tên mô hình. Thử mô hình khác: thêm `--model ten-mo-hinh`. So nhiều mô hình một lần (mỗi mô hình một báo cáo, thêm file `so_sanh_….md` có bảng số liệu và câu trả lời đặt cạnh nhau):
+
+```bash
+uv run python -m bo_nao.cau_thu --model gemini-3.1-flash-lite --model gemini-3.5-flash-lite --cho 6
+```
+
+Khi chạy bộ câu thử, mô hình dự phòng bị tắt để đo đúng mô hình đang thử. Gói miễn phí: `gemini-3.8-flash` chỉ được 20 lần mỗi ngày, không đủ chạy hết 20 câu.
+
+Báo cáo ghi: số câu trả lời được, tỷ lệ JSON đúng ngay lần đầu, thời gian trung vị, token và chi phí ước tính. Giá mỗi mô hình và mức suy nghĩ riêng (cho mô hình không nhận "minimal") nằm ở mục `cau_thu` trong `config/settings.yaml`.

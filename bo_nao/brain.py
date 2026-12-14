@@ -277,6 +277,7 @@ class Brain:
                 raise
             call.update(
                 seconds=round(time.monotonic() - start, 3),
+                model=result.model or None,
                 tokens_in=result.usage.get("promptTokenCount"),
                 tokens_out=result.usage.get("candidatesTokenCount"),
                 tokens_thinking=result.usage.get("thoughtsTokenCount", 0),

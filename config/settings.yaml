@@ -14,6 +14,14 @@ llm:
   # Số lần thử lại khi bị giới hạn tốc độ (lỗi 429).
   rate_limit_retries: 2
   max_output_tokens: 512
+  # Mô hình dự phòng: mô hình chính hết lượt (429), quá tải (503) hoặc chậm quá thì tự đổi sang đây.
+  # Để trống thì tắt. Khóa sai hay mất mạng thì KHÔNG đổi (đổi cũng không sửa được).
+  # Gói miễn phí (xem trang Rate Limit của AI Studio, 2026-12-15): mỗi mô hình Flash-Lite 15 lần/phút, 500 lần/ngày.
+  fallback_model: gemini-3.5-flash-lite
+  # Mô hình chính chưa trả lời sau bấy nhiêu giây thì hỏi mô hình dự phòng (cả lượt vẫn không quá 15 giây).
+  switch_after_seconds: 6.5
+  # Sau khi đã phải đổi, dùng mô hình dự phòng bấy nhiêu phút rồi mới thử lại mô hình chính.
+  fallback_cooldown_minutes: 5
 
 memory:
   # Giữ tối đa bấy nhiêu lượt hỏi đáp gần nhất của mỗi kết nối.
@@ -175,3 +183,16 @@ music:
 
 # Múi giờ dùng để báo ngày giờ hiện tại cho LLM.
 timezone: Asia/Ho_Chi_Minh
+
+cau_thu:
+  # Dùng cho lệnh chạy bộ 20 câu thử: uv run python -m bo_nao.cau_thu --model a --model b
+  # Mô hình không nhận mức suy nghĩ "minimal" thì dùng mức này (thử ngày 2026-12-15).
+  muc_suy_nghi:
+    gemini-3.8-flash: low
+  # Giá gói trả phí, đô la cho mỗi 1 triệu token (token ra gồm cả token suy nghĩ).
+  # Đọc trang giá Gemini (https://aistudio.google.com/docs/pricing) ngày 2026-12-15; giá đổi thì sửa ở đây.
+  gia:
+    gemini-3.1-flash-lite: {vao: 0.25, ra: 1.50}
+    gemini-3.5-flash-lite: {vao: 0.30, ra: 2.50}
+    # Từ 1/1/2027: 1,50 vào và 7,50 ra.
+    gemini-3.8-flash: {vao: 0.75, ra: 3.75}

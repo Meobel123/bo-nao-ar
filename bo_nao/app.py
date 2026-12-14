@@ -158,8 +158,8 @@ async def lifespan(app: FastAPI):
             memory_cfg=ltm,
         )
         created = True
-        log.info("Dùng LLM %s / %s, công cụ: %s", s["llm"]["provider"], s["llm"]["model"],
-                 ", ".join(app.state.brain.tools))
+        log.info("Dùng LLM %s / %s (dự phòng: %s), công cụ: %s", s["llm"]["provider"], s["llm"]["model"],
+                 s["llm"].get("fallback_model") or "không", ", ".join(app.state.brain.tools))
     sessions_created = False
     if getattr(app.state, "sessions", None) is None:
         app.state.sessions = SessionStore(s.get("session", {}).get("resume_seconds", 300))

@@ -164,7 +164,7 @@ def test_model_name_comes_from_config(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "x")
     cfg = config.settings()["llm"]
     assert cfg["model"] == "gemini-3.1-flash-lite"
-    c = make_llm_client(cfg)
+    c = make_llm_client({**cfg, "fallback_model": ""})
     assert isinstance(c, GeminiClient) and c.model == "gemini-3.1-flash-lite"
 
 
