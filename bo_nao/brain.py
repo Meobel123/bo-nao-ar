@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -274,6 +275,9 @@ class Brain:
                 result = await self.llm.complete(system, messages, self.schema, use_tools, allow_tool_calls=can_call)
             except LLMError as e:
                 call.update(seconds=round(time.monotonic() - start, 3), error=e.kind)
+                raise
+            except asyncio.CancelledError:  # quá 15 giây hoặc interrupt: vẫn ghi đã chờ bao lâu
+                call.update(seconds=round(time.monotonic() - start, 3), error="cancelled")
                 raise
             call.update(
                 seconds=round(time.monotonic() - start, 3),

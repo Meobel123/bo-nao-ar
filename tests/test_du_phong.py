@@ -173,6 +173,45 @@ def test_both_down_during_cooldown_raises_and_stays_on_fallback():
     assert e.value.status == 503 and net.calls == ["du-phong", "chinh"] and c.primary_blocked()
 
 
+def after(seconds, model):
+    async def h(req):
+        await asyncio.sleep(seconds)
+        return ok_response(json.dumps({"text": model, "emotion": "happy", "action": "idle"}))
+
+    return h
+
+
+def test_slow_primary_still_wins_if_it_answers_first():
+    """Hỏi thêm dự phòng nhưng không bỏ mô hình chính: ai xong trước thì dùng."""
+    net = Net(chinh=after(0.2, "chinh"), **{"du-phong": after(2, "du-phong")})
+    c = pair(net, switch_after=0.05)
+    r, seconds = run(_timed(c.complete("s", MSG)))
+    assert r.model == "chinh" and seconds < 1 and net.calls == ["chinh", "du-phong"]
+    assert not c.primary_blocked()
+
+
+def test_fallback_error_keeps_waiting_for_slow_primary():
+    net = Net(chinh=after(0.3, "chinh"), **{"du-phong": 503})
+    assert run(pair(net, switch_after=0.05).complete("s", MSG)).model == "chinh"
+
+
+def test_cancelled_turn_cancels_both_calls():
+    ended = []
+
+    async def hang(req):
+        try:
+            await asyncio.sleep(30)
+        finally:
+            ended.append(req.url.path.split("/models/")[1].split(":")[0])
+
+    async def go():
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(pair(Net(chinh=hang, **{"du-phong": hang}), switch_after=0.05).complete("s", MSG), 0.2)
+
+    run(go())
+    assert sorted(ended) == ["chinh", "du-phong"]
+
+
 def test_should_fall_back_rules():
     assert should_fall_back(LLMError("rate_limited", "x", 429))
     assert should_fall_back(LLMError("timeout", "x"))

@@ -18,9 +18,10 @@ llm:
   # Để trống thì tắt. Khóa sai hay mất mạng thì KHÔNG đổi (đổi cũng không sửa được).
   # Gói miễn phí (xem trang Rate Limit của AI Studio, 2026-12-15): mỗi mô hình Flash-Lite 15 lần/phút, 500 lần/ngày.
   fallback_model: gemini-3.5-flash-lite
-  # Mô hình chính chưa trả lời sau bấy nhiêu giây thì hỏi mô hình dự phòng (cả lượt vẫn không quá 15 giây).
-  switch_after_seconds: 6.5
-  # Sau khi đã phải đổi, dùng mô hình dự phòng bấy nhiêu phút rồi mới thử lại mô hình chính.
+  # Chưa trả lời sau bấy nhiêu giây thì hỏi thêm mô hình kia, ai xong trước thì dùng (cả lượt không quá 15 giây).
+  # Nhỏ hơn: đỡ phải chờ nhưng tốn thêm lượt gọi. Trước 2026-12-15 là 6.5, quá lâu cho lượt có tra thời tiết.
+  switch_after_seconds: 3
+  # Mô hình dự phòng trả lời được trước thì bấy nhiêu phút tới hỏi nó trước.
   fallback_cooldown_minutes: 5
 
 memory:
@@ -85,6 +86,8 @@ voice:
     # fp32: bản thường. int8: bản nén, nhanh hơn, cùng giọng. auto: Windows dùng int8, máy khác dùng fp32.
     # Trên Windows nghe thấy giọng méo, rè thì đổi thành fp32.
     precision: auto
+    # Số luồng CPU khi đọc. 0: thư viện tự chọn. Tìm số nhanh nhất cho máy: uv run python -m bo_nao.giong do
+    threads: 0
     cache_dir: mo_hinh/hf_cache
   # Piper (dùng khi tts_engine: piper): giọng vi_VN vais1000. speed lớn hơn 1 là đọc nhanh hơn.
   tts_voice: mo_hinh/vi_VN-vais1000-medium.onnx

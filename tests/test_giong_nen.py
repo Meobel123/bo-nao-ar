@@ -83,3 +83,29 @@ def test_int8_files_pinned():
     assert len(VIENEU_INT8_FILES) == 7
     for f in VIENEU_INT8_FILES:
         assert "/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_int8/" in f.url and len(f.sha256) == 64
+
+
+def test_threads_passed_only_when_set(made, tmp_path):
+    VieNeuTTS(tmp_path / "cache", root=tmp_path, threads=4).load()
+    assert made == [{"threads": 4}]
+
+
+def test_measure_reports_fastest(monkeypatch, capsys):
+    monkeypatch.setattr(giong, "have_files", lambda files, root: True)
+    clock = [0.0]
+    monkeypatch.setattr(giong.time, "monotonic", lambda: clock[0])
+
+    class FakeTTS:
+        def __init__(self, cache, voice, temperature, precision, threads):
+            self.cost = {"int8": 1.0, "fp32": 2.0}[precision] + abs(threads - 4)
+
+        def load(self):
+            pass
+
+        def synthesize(self, text):
+            clock[0] += self.cost
+            return giong.to_wav(giong.np.zeros(16000, dtype="float32"))
+
+    rows = giong.measure({}, make=FakeTTS)
+    assert len(rows) == 8 and min(rows) == (1.0, "int8", 4)
+    assert "NHANH NHẤT: precision int8, threads 4" in capsys.readouterr().out

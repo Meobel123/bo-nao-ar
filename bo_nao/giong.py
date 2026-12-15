@@ -375,7 +375,7 @@ class VieNeuTTS(TextToSpeech):
     """
 
     def __init__(self, cache_dir: Path, voice: str = "Thục Đoan", temperature: float = 0.8,
-                 precision: str = "fp32", root: Path = PROJECT_DIR):
+                 precision: str = "fp32", root: Path = PROJECT_DIR, threads: int = 0):
         """precision: fp32 (bản thường), int8 (bản nén, nhanh hơn), auto (Windows: int8, máy khác: fp32)."""
         if precision == "auto":
             precision = "int8" if sys.platform == "win32" else "fp32"
@@ -383,6 +383,7 @@ class VieNeuTTS(TextToSpeech):
             raise ValueError(f"precision không hợp lệ: {precision!r} (chọn auto, fp32 hoặc int8)")
         self.precision = precision
         self.root = root
+        self.threads = threads  # 0: thư viện tự chọn
         self.cache_dir = cache_dir
         self.voice = voice
         self.temperature = temperature
@@ -416,6 +417,8 @@ class VieNeuTTS(TextToSpeech):
                 options = {"backend": "onnx", "device": "cpu", "onnx_dir": str(self.root / VIENEU_INT8_DIR)}
             else:
                 log.warning("Chưa có giọng bản nén, dùng bản thường (chậm hơn). Chạy: uv run python -m bo_nao.giong tai")
+        if self.threads > 0:
+            options["threads"] = self.threads
         tts = Vieneu(**options)
         names = {vid for _, vid in tts.list_preset_voices()}
         if self.voice not in names:
@@ -594,7 +597,8 @@ def make_tts(cfg: dict[str, Any]) -> TextToSpeech:
     if engine == "vieneu":
         v = cfg.get("vieneu") or {}
         return VieNeuTTS(model_path(v.get("cache_dir", "mo_hinh/hf_cache")), v.get("voice", "Thục Đoan"),
-                         float(v.get("temperature", 0.8)), v.get("precision", "fp32"))
+                         float(v.get("temperature", 0.8)), v.get("precision", "fp32"),
+                         threads=int(v.get("threads", 0)))
     if engine == "piper":
         return PiperTTS(model_path(cfg["tts_voice"]), float(cfg.get("speed", 1.0)))
     raise ValueError(f"tts_engine không hợp lệ: {engine!r} (chọn vieneu hoặc piper)")
@@ -643,10 +647,52 @@ def download(files: list[ModelFile] = MODEL_FILES, root: Path = PROJECT_DIR, cli
     return done
 
 
+MEASURE_TEXT = "Hôm nay trời nhiều mây, chiều có thể mưa, bạn nhớ mang theo áo mưa khi ra ngoài nhé."
+
+
+def measure(cfg: dict[str, Any], threads: tuple[int, ...] = (2, 4, 6, 8), make=VieNeuTTS) -> list[tuple]:
+    """Đo tốc độ đọc của bản thường và bản nén với vài số luồng. Trả [(giây xử lý / giây âm thanh, bản, số luồng)]."""
+    v = cfg.get("vieneu") or {}
+    rows = []
+    for precision in ("int8", "fp32"):
+        if precision == "int8" and not have_files(VIENEU_INT8_FILES, PROJECT_DIR):
+            print("Chưa có bản nén, bỏ qua. Tải: uv run python -m bo_nao.giong tai")
+            continue
+        for n in threads:
+            tts = make(model_path(v.get("cache_dir", "mo_hinh/hf_cache")), v.get("voice", "Thục Đoan"),
+                       float(v.get("temperature", 0.8)), precision, threads=n)
+            tts.load()
+            tts.synthesize("Xin chào bạn.")  # câu đầu chậm hơn, không tính
+            spent = audio = 0.0
+            for _ in range(3):
+                t = time.monotonic()
+                wav = tts.synthesize(MEASURE_TEXT)
+                spent += time.monotonic() - t
+                with wave.open(io.BytesIO(wav), "rb") as w:
+                    audio += w.getnframes() / w.getframerate()
+            rows.append((spent / audio, precision, n))
+            print(f"KQ {precision:5} {n} luồng: {spent / 3:5.2f} giây mỗi câu, "
+                  f"{spent / audio:.2f} giây cho mỗi giây âm thanh", flush=True)
+    if rows:
+        _, precision, n = min(rows)
+        print(f"NHANH NHẤT: precision {precision}, threads {n}")
+    return rows
+
+
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    if argv[:1] == ["do"]:
+        from bo_nao import config
+
+        try:
+            measure(config.settings().get("voice", {}))
+        except VoiceError as e:
+            print(e.text)
+            return 1
+        return 0
     if argv[:1] != ["tai"]:
         print("Cách dùng: uv run python -m bo_nao.giong tai   (tải mô hình nghe và giọng đọc vào mo_hinh/)")
+        print("           uv run python -m bo_nao.giong do    (đo tốc độ giọng đọc trên máy này)")
         return 1
     from bo_nao import config
 

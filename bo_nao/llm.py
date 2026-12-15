@@ -243,16 +243,17 @@ def should_fall_back(e: LLMError) -> bool:
 
 
 class FallbackLLMClient(LLMClient):
-    """Gọi mô hình chính; bị chặn, quá tải hay chậm quá thì tự đổi sang mô hình dự phòng.
+    """Gọi mô hình chính; bị chặn, quá tải hay chậm quá thì hỏi thêm mô hình dự phòng.
 
-    - Mô hình chính chưa trả lời sau `switch_after_seconds` giây: bỏ, hỏi mô hình dự phòng.
-    - Sau khi phải đổi, dùng thẳng mô hình dự phòng trong `cooldown_seconds` giây rồi mới thử lại mô hình chính.
-    - Trong thời gian đó mà mô hình dự phòng cũng quá tải hay chậm: thử lại mô hình chính ngay trong lượt.
+    - Mô hình hỏi trước chưa trả lời sau `switch_after_seconds` giây: hỏi thêm mô hình kia, KHÔNG bỏ mô hình đầu.
+      Ai trả lời được trước thì dùng, mô hình còn lại bị hủy.
+    - Mô hình hỏi trước báo quá tải hay hết lượt: hỏi mô hình kia ngay.
+    - Dự phòng thắng thì `cooldown_seconds` giây tới hỏi dự phòng trước; mô hình chính thắng thì lại hỏi nó trước.
     - Lỗi do phía mình (khóa sai, mất mạng) thì không đổi, báo lỗi luôn.
     Giới hạn cả lượt 15 giây vẫn do app.py giữ (asyncio.wait_for bao ngoài).
     """
 
-    def __init__(self, primary: LLMClient, fallback: LLMClient, switch_after_seconds: float = 6.5,
+    def __init__(self, primary: LLMClient, fallback: LLMClient, switch_after_seconds: float = 3,
                  cooldown_seconds: float = 300, clock=time.monotonic):
         self.primary = primary
         self.fallback = fallback
@@ -270,28 +271,52 @@ class FallbackLLMClient(LLMClient):
 
     async def complete(self, system, messages, json_schema=None, tools=None, allow_tool_calls=True) -> LLMResult:
         args = (system, messages, json_schema, tools, allow_tool_calls)
-        blocked = self.primary_blocked()
-        first, second = (self.fallback, self.primary) if blocked else (self.primary, self.fallback)
+        first, second = (self.primary, self.fallback)
+        if self.primary_blocked():
+            first, second = second, first
+        running: dict[asyncio.Task, LLMClient] = {asyncio.create_task(first.complete(*args)): first}
+        error: LLMError | None = None
         try:
-            result = await asyncio.wait_for(first.complete(*args), self.switch_after_seconds)
-            return self._named(result, first)
-        except asyncio.TimeoutError:
+            done, _ = await asyncio.wait(running, timeout=self.switch_after_seconds)
             reason = f"chưa trả lời sau {self.switch_after_seconds:g} giây"
-        except LLMError as e:
-            if not should_fall_back(e):
-                raise
-            reason = f"{e.kind}{f' {e.status}' if e.status else ''}"
-        if blocked:
-            log.warning("Mô hình dự phòng %s cũng lỗi (%s): thử lại mô hình chính %s",
-                        getattr(first, "model", "?"), reason, self.model)
-        else:
+            for t in done:
+                running.pop(t)
+                try:
+                    return self._won(first, t.result())
+                except LLMError as e:
+                    if not should_fall_back(e):
+                        raise
+                    error = e
+                    reason = f"{e.kind}{f' {e.status}' if e.status else ''}"
+            log.warning("Mô hình %s: %s, hỏi thêm %s", getattr(first, "model", "?"), reason,
+                        getattr(second, "model", "?"))
+            running[asyncio.create_task(second.complete(*args))] = second
+            while running:
+                done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    client = running.pop(t)
+                    try:
+                        return self._won(client, t.result())
+                    except LLMError as e:
+                        error = e
+                        log.warning("Mô hình %s cũng lỗi: %s%s", getattr(client, "model", "?"), e.kind,
+                                    f" {e.status}" if e.status else "")
+            raise error
+        finally:
+            # Đã có câu trả lời, hoặc cả lượt bị hủy (quá 15 giây, interrupt): bỏ lần gọi còn dở.
+            for t in running:
+                t.cancel()
+            await asyncio.gather(*running, return_exceptions=True)
+
+    def _won(self, client: LLMClient, result: LLMResult) -> LLMResult:
+        """Ghi nhớ mô hình vừa trả lời được để lượt sau hỏi nó trước."""
+        if client is self.primary:
+            self._primary_blocked_until = 0.0
+        elif not self.primary_blocked():
             self._primary_blocked_until = self._clock() + self.cooldown_seconds
-            log.warning("Mô hình chính %s lỗi (%s): đổi sang %s trong %.0f phút",
-                        self.model, reason, getattr(second, "model", "?"), self.cooldown_seconds / 60)
-        result = await second.complete(*args)
-        if blocked:
-            self._primary_blocked_until = 0.0  # mô hình chính đã trả lời được: dùng lại ngay
-        return self._named(result, second)
+            log.warning("Dùng mô hình dự phòng %s trước trong %.0f phút", getattr(client, "model", "?"),
+                        self.cooldown_seconds / 60)
+        return self._named(result, client)
 
     @staticmethod
     def _named(result: LLMResult, client: LLMClient) -> LLMResult:
@@ -328,7 +353,7 @@ def make_llm_client(cfg: dict[str, Any]) -> LLMClient:
     return FallbackLLMClient(
         _gemini(cfg, cfg["model"], 0),
         _gemini(cfg, fallback_model, retries),
-        switch_after_seconds=cfg.get("switch_after_seconds", 6.5),
+        switch_after_seconds=cfg.get("switch_after_seconds", 3),
         cooldown_seconds=cfg.get("fallback_cooldown_minutes", 5) * 60,
     )
 

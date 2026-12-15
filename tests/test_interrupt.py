@@ -78,6 +78,8 @@ def test_interrupted_turn_is_logged(ws, llm):
     ws.receive_json(), ws.receive_json()
     records = turn_records(2)
     assert records[0]["id"] == "t-1" and records[0]["outcome"] == "interrupted" and "sent" not in records[0]
+    call = records[0]["llm_calls"][0]  # lần gọi bị hủy vẫn ghi đã chờ bao lâu
+    assert call["error"] == "cancelled" and call["seconds"] >= 0
     assert records[1]["id"] == "t-2" and records[1]["outcome"] == "reply"
 
 
