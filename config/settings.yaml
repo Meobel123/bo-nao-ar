@@ -82,6 +82,9 @@ voice:
     voice: Thục Đoan
     # Độ biến hóa khi đọc (thấp: đều hơn; cao: nhiều cảm xúc hơn nhưng dễ đọc lạ).
     temperature: 0.8
+    # fp32: bản thường. int8: bản nén, nhanh hơn, cùng giọng. auto: Windows dùng int8, máy khác dùng fp32.
+    # Trên Windows nghe thấy giọng méo, rè thì đổi thành fp32.
+    precision: auto
     cache_dir: mo_hinh/hf_cache
   # Piper (dùng khi tts_engine: piper): giọng vi_VN vais1000. speed lớn hơn 1 là đọc nhanh hơn.
   tts_voice: mo_hinh/vi_VN-vais1000-medium.onnx

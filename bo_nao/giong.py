@@ -195,6 +195,29 @@ FW_FILES = [
 ]
 
 
+# Bản nén (int8) của giọng VieNeu, khoảng 166 MB, cùng phiên bản với bản thường đang dùng.
+# Chỉ gồm phần nặng nhất; giọng có sẵn và bộ giải mã âm thanh vẫn lấy ở mo_hinh/hf_cache.
+VIENEU_INT8_DIR = "mo_hinh/vieneu-int8"
+_INT8_URL = f"{HF}/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/b5daee790bf7f94da74232259b4d8388dd2b80a7/onnx_int8"
+VIENEU_INT8_FILES = [
+    ModelFile(f"{VIENEU_INT8_DIR}/{name}", f"{_INT8_URL}/{name}", size, sha)
+    for name, size, sha in [
+        ("config.json", 2152, "a9f8d9c4b4736448ab355d1a98cfe48f5e39aecf2916c37b0806c228612e9a2d"),
+        ("tokenizer.json", 22320, "6cc6bcbe380b8c37bd9f2514e37c5dfa3e00e122c6e3125dae5c4afe48e39158"),
+        ("vieneu_acoustic_cached.onnx", 7207223, "f631e3387c788c3d8b9a5ac5df94952af5bc4c4d1049ff8a751e76a246fff2d4"),
+        ("vieneu_backbone_shared.data", 103891968, "bb683925f7c8d826fadca4f8a0252ae4d5fc5b7837c14f6857e18f4c6666588d"),
+        ("vieneu_decode_step.onnx", 1062040, "2c5b30bd8ccb751c58d651f44c074df10c4113efd08719adaa8e3dec6a6ce2ca"),
+        ("vieneu_prefill.onnx", 1090823, "c6a80dabf67c820de798f8deb7d4e0f37d81b5d76e33fbe20ab5a67f2d371f4e"),
+        ("vieneu_v3_heads.npz", 52219622, "fb22484baa424bbb775133a6e5f0d00d6299b2b256fbe3312a864b85b9aed01e"),
+    ]
+]
+
+
+def have_files(files: list[ModelFile], root: Path) -> bool:
+    """Đã tải đủ các file, đúng kích thước."""
+    return all((root / f.path).is_file() and (root / f.path).stat().st_size == f.size for f in files)
+
+
 def auto_threads() -> int:
     """Số luồng cho whisper.cpp khi cấu hình ghi "auto": số nhân máy trừ 2, trong khoảng 4 đến 8."""
     return max(4, min(8, (os.cpu_count() or 4) - 2))
@@ -261,8 +284,7 @@ class FasterWhisperSTT(SpeechToText):
         return self.root / FW_DIR
 
     def downloaded(self) -> bool:
-        return all((self.root / f.path).is_file() and (self.root / f.path).stat().st_size == f.size
-                   for f in self.files)
+        return have_files(self.files, self.root)
 
     def download(self) -> list[str]:
         return download(self.files, self.root)
@@ -352,7 +374,15 @@ class VieNeuTTS(TextToSpeech):
     Mô hình tải từ Hugging Face (pnnbao-ump/VieNeu-TTS-v3-Turbo) vào cache_dir trong thư mục dự án.
     """
 
-    def __init__(self, cache_dir: Path, voice: str = "Thục Đoan", temperature: float = 0.8):
+    def __init__(self, cache_dir: Path, voice: str = "Thục Đoan", temperature: float = 0.8,
+                 precision: str = "fp32", root: Path = PROJECT_DIR):
+        """precision: fp32 (bản thường), int8 (bản nén, nhanh hơn), auto (Windows: int8, máy khác: fp32)."""
+        if precision == "auto":
+            precision = "int8" if sys.platform == "win32" else "fp32"
+        if precision not in ("fp32", "int8"):
+            raise ValueError(f"precision không hợp lệ: {precision!r} (chọn auto, fp32 hoặc int8)")
+        self.precision = precision
+        self.root = root
         self.cache_dir = cache_dir
         self.voice = voice
         self.temperature = temperature
@@ -379,12 +409,19 @@ class VieNeuTTS(TextToSpeech):
         except ImportError as e:
             raise VoiceError("voice_off", "Chưa cài thư viện vieneu.") from e
         t0 = time.monotonic()
-        tts = Vieneu()
+        kind, options = "bản thường", {}
+        if self.precision == "int8":
+            if have_files(VIENEU_INT8_FILES, self.root):
+                kind = "bản nén"
+                options = {"backend": "onnx", "device": "cpu", "onnx_dir": str(self.root / VIENEU_INT8_DIR)}
+            else:
+                log.warning("Chưa có giọng bản nén, dùng bản thường (chậm hơn). Chạy: uv run python -m bo_nao.giong tai")
+        tts = Vieneu(**options)
         names = {vid for _, vid in tts.list_preset_voices()}
         if self.voice not in names:
             raise VoiceError("voice_off", f"Không có giọng {self.voice!r}. Các giọng: {', '.join(sorted(names))}")
         self._tts = tts
-        log.info("Đã nạp giọng đọc VieNeu, giọng %s (%.1f giây)", self.voice, time.monotonic() - t0)
+        log.info("Đã nạp giọng đọc VieNeu %s, giọng %s (%.1f giây)", kind, self.voice, time.monotonic() - t0)
 
     def synthesize(self, text: str) -> bytes:
         self.load()
@@ -557,7 +594,7 @@ def make_tts(cfg: dict[str, Any]) -> TextToSpeech:
     if engine == "vieneu":
         v = cfg.get("vieneu") or {}
         return VieNeuTTS(model_path(v.get("cache_dir", "mo_hinh/hf_cache")), v.get("voice", "Thục Đoan"),
-                         float(v.get("temperature", 0.8)))
+                         float(v.get("temperature", 0.8)), v.get("precision", "fp32"))
     if engine == "piper":
         return PiperTTS(model_path(cfg["tts_voice"]), float(cfg.get("speed", 1.0)))
     raise ValueError(f"tts_engine không hợp lệ: {engine!r} (chọn vieneu hoặc piper)")
@@ -624,6 +661,8 @@ def main(argv: list[str]) -> int:
             # VieNeu tự tải mô hình của nó (khoảng 580 MB) lần đầu được nạp.
             print("Đang tải giọng đọc VieNeu (khoảng 580 MB, lần đầu)…", flush=True)
             tts = make_tts(cfg)
+            if tts.precision == "int8":
+                download(VIENEU_INT8_FILES)
             tts.load(offline=False)
             print("Xong: giọng đọc VieNeu")
     except Exception as e:  # mất mạng, file hỏng…

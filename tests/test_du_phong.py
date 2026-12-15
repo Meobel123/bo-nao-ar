@@ -135,6 +135,44 @@ def test_cooldown_then_primary_again():
     assert run(c.complete("s", MSG)).model == "chinh"
 
 
+def test_fallback_overloaded_during_cooldown_tries_primary():
+    """Lỗi gặp thật trên Windows ngày 2026-12-15: đang dùng dự phòng thì dự phòng báo 503."""
+    net = Net(chinh=503)
+    c = pair(net)
+    run(c.complete("s", MSG))
+    net.by_model.update({"chinh": 200, "du-phong": 503})
+    net.calls.clear()
+    assert run(c.complete("s", MSG)).model == "chinh"
+    assert net.calls == ["du-phong", "chinh"]
+    assert not c.primary_blocked()
+    net.calls.clear()
+    assert run(c.complete("s", MSG)).model == "chinh" and net.calls == ["chinh"]  # dùng lại mô hình chính luôn
+
+
+def test_slow_fallback_during_cooldown_tries_primary():
+    async def slow(req):
+        await asyncio.sleep(1)
+        return ok_response()
+
+    net = Net(chinh=503)
+    c = pair(net, switch_after=0.1)
+    run(c.complete("s", MSG))
+    net.by_model.update({"chinh": 200, "du-phong": slow})
+    r, seconds = run(_timed(c.complete("s", MSG)))
+    assert r.model == "chinh" and seconds < 0.8
+
+
+def test_both_down_during_cooldown_raises_and_stays_on_fallback():
+    net = Net(chinh=503)
+    c = pair(net)
+    run(c.complete("s", MSG))
+    net.by_model["du-phong"] = 503
+    net.calls.clear()
+    with pytest.raises(LLMError) as e:
+        run(c.complete("s", MSG))
+    assert e.value.status == 503 and net.calls == ["du-phong", "chinh"] and c.primary_blocked()
+
+
 def test_should_fall_back_rules():
     assert should_fall_back(LLMError("rate_limited", "x", 429))
     assert should_fall_back(LLMError("timeout", "x"))

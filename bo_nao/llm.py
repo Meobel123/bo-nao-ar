@@ -247,6 +247,7 @@ class FallbackLLMClient(LLMClient):
 
     - Mô hình chính chưa trả lời sau `switch_after_seconds` giây: bỏ, hỏi mô hình dự phòng.
     - Sau khi phải đổi, dùng thẳng mô hình dự phòng trong `cooldown_seconds` giây rồi mới thử lại mô hình chính.
+    - Trong thời gian đó mà mô hình dự phòng cũng quá tải hay chậm: thử lại mô hình chính ngay trong lượt.
     - Lỗi do phía mình (khóa sai, mất mạng) thì không đổi, báo lỗi luôn.
     Giới hạn cả lượt 15 giây vẫn do app.py giữ (asyncio.wait_for bao ngoài).
     """
@@ -269,20 +270,32 @@ class FallbackLLMClient(LLMClient):
 
     async def complete(self, system, messages, json_schema=None, tools=None, allow_tool_calls=True) -> LLMResult:
         args = (system, messages, json_schema, tools, allow_tool_calls)
-        if not self.primary_blocked():
-            try:
-                return await asyncio.wait_for(self.primary.complete(*args), self.switch_after_seconds)
-            except asyncio.TimeoutError:
-                reason = f"chưa trả lời sau {self.switch_after_seconds:g} giây"
-            except LLMError as e:
-                if not should_fall_back(e):
-                    raise
-                reason = f"{e.kind}{f' {e.status}' if e.status else ''}"
+        blocked = self.primary_blocked()
+        first, second = (self.fallback, self.primary) if blocked else (self.primary, self.fallback)
+        try:
+            result = await asyncio.wait_for(first.complete(*args), self.switch_after_seconds)
+            return self._named(result, first)
+        except asyncio.TimeoutError:
+            reason = f"chưa trả lời sau {self.switch_after_seconds:g} giây"
+        except LLMError as e:
+            if not should_fall_back(e):
+                raise
+            reason = f"{e.kind}{f' {e.status}' if e.status else ''}"
+        if blocked:
+            log.warning("Mô hình dự phòng %s cũng lỗi (%s): thử lại mô hình chính %s",
+                        getattr(first, "model", "?"), reason, self.model)
+        else:
             self._primary_blocked_until = self._clock() + self.cooldown_seconds
             log.warning("Mô hình chính %s lỗi (%s): đổi sang %s trong %.0f phút",
-                        self.model, reason, getattr(self.fallback, "model", "?"), self.cooldown_seconds / 60)
-        result = await self.fallback.complete(*args)
-        result.model = result.model or getattr(self.fallback, "model", "")
+                        self.model, reason, getattr(second, "model", "?"), self.cooldown_seconds / 60)
+        result = await second.complete(*args)
+        if blocked:
+            self._primary_blocked_until = 0.0  # mô hình chính đã trả lời được: dùng lại ngay
+        return self._named(result, second)
+
+    @staticmethod
+    def _named(result: LLMResult, client: LLMClient) -> LLMResult:
+        result.model = result.model or getattr(client, "model", "")
         return result
 
     async def aclose(self) -> None:
