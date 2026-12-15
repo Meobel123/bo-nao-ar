@@ -132,8 +132,8 @@ def _fold(text: str) -> str:
 
 
 def _phrase_pattern(phrase: str) -> re.Pattern:
-    """Câu whisper hay bịa → mẫu so cả câu, không kể hoa thường và dấu câu. Dấu * thay cho vài chữ bất kỳ."""
-    return re.compile(r" .{1,60}? ".join(re.escape(_fold(part)) for part in phrase.split("*")))
+    """Câu whisper hay bịa → mẫu so cả câu, không kể hoa thường và dấu câu. Dấu * thay cho chữ bất kỳ, kể cả không có chữ nào."""
+    return re.compile(".*".join(re.escape(_fold(part)) for part in phrase.split("*")))
 
 
 # ----- Bộ nghe, bộ đọc -----
@@ -275,7 +275,10 @@ class FasterWhisperSTT(SpeechToText):
     """
 
     def __init__(self, root: Path = PROJECT_DIR, language: str = "vi", device: str = "cuda",
-                 compute_type: str = "float16", beam_size: int = 5, files: list[ModelFile] = FW_FILES):
+                 compute_type: str = "float16", beam_size: int = 5, files: list[ModelFile] = FW_FILES,
+                 vad_threshold: float = 0.35):
+        """vad_threshold: lọc tiếng người trước khi nghe (0 là tắt). Không lọc thì whisper hay bịa câu từ tiếng ồn."""
+        self.vad_threshold = vad_threshold
         self.root = root
         self.files = files
         self.language = language
@@ -314,8 +317,12 @@ class FasterWhisperSTT(SpeechToText):
 
     def transcribe(self, samples: np.ndarray) -> str:
         self.load()
+        options: dict[str, Any] = {}
+        if self.vad_threshold > 0:
+            options = {"vad_filter": True, "vad_parameters": {
+                "threshold": self.vad_threshold, "min_silence_duration_ms": 1000, "speech_pad_ms": 400}}
         segments, _ = self._model.transcribe(
-            samples, language=self.language, beam_size=self.beam_size, condition_on_previous_text=False,
+            samples, language=self.language, beam_size=self.beam_size, condition_on_previous_text=False, **options,
         )
         return " ".join(s.text.strip() for s in segments)
 
@@ -587,7 +594,8 @@ def make_whispercpp(cfg: dict[str, Any]) -> WhisperCppSTT:
 def make_faster_whisper(cfg: dict[str, Any]) -> FasterWhisperSTT:
     f = cfg.get("faster_whisper") or {}
     return FasterWhisperSTT(PROJECT_DIR, cfg.get("language", "vi"), f.get("device", "cuda"),
-                            f.get("compute_type", "float16"), int(f.get("beam_size", 5)))
+                            f.get("compute_type", "float16"), int(f.get("beam_size", 5)),
+                            vad_threshold=float(f.get("vad_threshold", 0.35)))
 
 
 def make_stt(cfg: dict[str, Any]) -> SpeechToText:

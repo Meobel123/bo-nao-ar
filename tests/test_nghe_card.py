@@ -231,3 +231,14 @@ def test_tai_downloads_card_model_when_card(monkeypatch):
     monkeypatch.setattr(giong, "cuda_available", lambda: False)
     assert giong.main(["tai"]) == 0
     assert calls == [giong.MODEL_FILES]  # máy không có card: không tải 1,6 GB vô ích
+
+
+def test_only_speech_is_transcribed(fake_fw, tmp_path):
+    """Lọc tiếng người: tiếng ồn không có ai nói thì whisper không được nghe, khỏi bịa."""
+    mark_downloaded(tmp_path)
+    stt(tmp_path).transcribe(np.zeros(16000, dtype=np.float32))
+    call = FakeWhisperModel.created[0].calls[-1]
+    assert call["vad_filter"] is True and call["vad_parameters"]["threshold"] == 0.35
+    stt(tmp_path, vad_threshold=0).transcribe(np.zeros(16000, dtype=np.float32))
+    assert "vad_filter" not in FakeWhisperModel.created[1].calls[-1]
+    assert giong.make_faster_whisper({"faster_whisper": {"vad_threshold": 0.5}}).vad_threshold == 0.5

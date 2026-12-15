@@ -11,7 +11,7 @@ from bo_nao.llm import LLMError
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import DANCES, CharacterState
 from bo_nao.tools.music import PlayMusicTool
-from bo_nao.tools.weather import template_text
+from bo_nao.tools.weather import guess_place, template_text
 from tests.conftest import FakeLLM, reply_json, tool_call
 from tests.test_music import music_brain, respond
 from tests.test_tool_flow import brain_with, network_down, weather_tool
@@ -34,12 +34,12 @@ def ask(llm, tool=None, seconds_left=None, **kw):
 
 
 def test_text_today_tomorrow_and_after():
-    assert template_text(DATA, 1) == ("Hà Nội bây giờ mưa phùn vừa, 17 độ C. Hôm nay từ 16 đến 18 độ C, "
-                                      "khả năng mưa 100 phần trăm. Bạn nhớ mang ô nhé.")
-    assert template_text(DATA, 2) == "Ở Hà Nội, ngày mai có mây rải rác, từ âm 2 đến 20 độ C, khả năng mưa 10 phần trăm."
-    both = template_text(DATA, 3)
-    assert "ngày mai có mây" in both and "ngày kia mưa to, từ 15 đến 19 độ C" in both and both.endswith("mang ô nhé.")
-    assert len(both) <= 200
+    assert template_text(DATA, 1) == ("Hà Nội bây giờ mưa phùn vừa, 17 độ C. Hôm nay 16 đến 18 độ C, "
+                                      "dễ mưa, nhớ mang ô nhé.")
+    assert template_text(DATA, 2) == "Ở Hà Nội, ngày mai có mây rải rác, âm 2 đến 20 độ C, khả năng mưa 10 phần trăm."
+    assert template_text(DATA, 3) == ("Ở Hà Nội, ngày mai có mây rải rác, âm 2 đến 20 độ C; "
+                                      "ngày kia mưa to, 15 đến 19 độ C.")
+    assert all(len(template_text(DATA, d)) <= 100 for d in (1, 2, 3))  # ngắn để kịp tạo giọng đọc
 
 
 def test_place_name_is_short_and_readable():
@@ -50,7 +50,7 @@ def test_text_missing_data():
     assert template_text({"noi": "Huế"}, 1) is None
     assert template_text({k: v for k, v in DATA.items() if k != "ngay_kia"}, 3) is None
     no_now = template_text({**DATA, "bay_gio": {"troi": "không rõ tình trạng trời"}}, 1)
-    assert no_now.startswith("Ở Hà Nội: Hôm nay mưa phùn vừa, từ 16") and "không rõ" not in no_now
+    assert no_now == "Ở Hà Nội, hôm nay mưa phùn vừa, 16 đến 18 độ C, dễ mưa, nhớ mang ô nhé."
 
 
 def test_slow_second_call_uses_template_and_leaves_time_for_voice():
@@ -58,7 +58,7 @@ def test_slow_second_call_uses_template_and_leaves_time_for_voice():
     r, trace = ask(FakeLLM([tool_call(days=1), 30]), seconds_left=brain_mod.TEMPLATE_RESERVE_SECONDS + 0.2)
     assert time.monotonic() - start < 1
     assert r.reply.text.startswith("Thành phố Hồ Chí Minh bây giờ mưa phùn vừa, 34 độ C.")
-    assert "từ 26 đến 36 độ C" in r.reply.text and r.reply.commands == []
+    assert "26 đến 36 độ C" in r.reply.text and r.reply.commands == []
     assert trace["template"] is True and trace["llm_calls"][1]["error"] == "cancelled"
     assert any("câu mẫu" in f for f in r.fixes)
 
@@ -89,6 +89,64 @@ def test_template_keeps_sitting():
     state.apply("sit", [])
     r, _ = ask(FakeLLM([tool_call(days=1), LLMError("timeout", "chậm")]), state=state)
     assert r.reply.action == "sit"
+
+
+# ----- Lấy thời tiết sẵn trong lúc chờ LLM -----
+
+@pytest.mark.parametrize("text, place", [
+    ("Thời tiết ở Đà Lạt thì sao bạn?", "Đà Lạt"), ("Thời tiết ở Hà Nội", "Hà Nội"), ("Thời tiết Huế thế nào", "Huế"),
+    ("Còn Thành phố Vinh thì sao?", "Vinh"), ("Thời tiết hôm nay thế nào?", None), ("Trời ơi nóng quá", None),
+    ("Ở nhà mình trời mưa", None),
+])
+def test_guess_place(text, place):
+    assert guess_place(text) == place
+
+
+def slow_net(seconds):
+    from tests.test_weather import Net
+
+    async def handler(req):
+        await asyncio.sleep(seconds)
+        return Net.ok(req)
+
+    return handler
+
+
+class SlowFirst(FakeLLM):
+    """Lần gọi đầu mất 0,3 giây rồi đòi xem thời tiết."""
+
+    async def complete(self, *a, **k):
+        if not self.calls:
+            await asyncio.sleep(0.3)
+        return await super().complete(*a, **k)
+
+
+def make_slow_tool(seconds):
+    import httpx as h
+
+    from bo_nao import config
+    from bo_nao.tools.weather import WeatherService, WeatherTool
+
+    seen = []
+    inner = slow_net(seconds)
+
+    async def handler(req):
+        seen.append(req)
+        return await inner(req)
+
+    return WeatherTool(WeatherService(config.location(), transport=h.MockTransport(handler), retry_delay=0)), seen
+
+
+def test_weather_fetched_while_waiting_for_model():
+    tool, seen = make_slow_tool(0.2)
+    _, trace = ask(SlowFirst([tool_call(days=1), reply_json("Nóng nha.")]), tool)
+    assert trace["tools"][0]["seconds"] < 0.1 and len(seen) == 1  # đã có sẵn, không gọi mạng lần nữa
+
+
+def test_wrong_guess_still_gets_the_right_place():
+    tool, seen = make_slow_tool(0)
+    r, trace = ask(FakeLLM([tool_call(location="Hà Nội", days=1), LLMError("timeout", "chậm")]), tool)
+    assert r.reply.text.startswith("Hà Nội bây giờ")  # đoán nơi mặc định, LLM hỏi Hà Nội
 
 
 # ----- Nhạc -----

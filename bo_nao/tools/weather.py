@@ -15,6 +15,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any, Callable
 
 import httpx
@@ -197,7 +198,7 @@ class WeatherService:
 
     async def forecast(self, place: Place, days: int) -> tuple[dict[str, Any], bool]:
         """Trả (dữ liệu thô, có lấy từ bộ nhớ tạm không)."""
-        key = (round(place.latitude, 2), round(place.longitude, 2), days)
+        key = (round(place.latitude, 2), round(place.longitude, 2), max(days, 2))  # 1 và 2 ngày: cùng một yêu cầu
         cached = self._forecast_cache.get(key)
         if cached and self.clock() - cached[0] < self.cache_seconds:
             return cached[1], True
@@ -255,35 +256,53 @@ class WeatherService:
         await self._http.aclose()
 
 
-def _day_text(day: dict[str, str]) -> str:
-    """{"troi": "mưa vừa", "thap_nhat": "16 độ C", …} → "mưa vừa, từ 16 đến 18 độ C, khả năng mưa 90 phần trăm"."""
-    parts = [] if day["troi"] == UNKNOWN_WEATHER else [day["troi"]]
-    parts.append(f"từ {day['thap_nhat'].removesuffix(' độ C')} đến {day['cao_nhat']}")
-    if "kha_nang_mua" in day:
-        parts.append(f"khả năng mưa {day['kha_nang_mua']}")
-    return ", ".join(parts)
+def _range(day: dict[str, str]) -> str:
+    return f"{day['thap_nhat'].removesuffix(' độ C')} đến {day['cao_nhat']}"
+
+
+def _rain(day: dict[str, str]) -> str:
+    """Phần mưa của câu mẫu. Dễ mưa thì dặn mang ô thay cho con số, để câu ngắn, kịp tạo giọng đọc."""
+    p = day.get("kha_nang_mua")
+    if not p:
+        return ""
+    return ", dễ mưa, nhớ mang ô nhé" if int(p.split()[0]) >= 60 else f", khả năng mưa {p}"
 
 
 def template_text(result: dict[str, Any], days: int = 1) -> str | None:
-    """Câu nói theo mẫu từ bản tóm tắt thời tiết: chỉ ghép số liệu có sẵn, không đoán gì thêm."""
+    """Câu nói ngắn theo mẫu từ bản tóm tắt thời tiết: chỉ ghép số liệu có sẵn, không đoán gì thêm."""
     # "Ðà Lạt, Lam Dong, Việt Nam" → "Đà Lạt": tỉnh của Open-Meteo hay thiếu dấu, đọc lên nghe lạ.
     # Open-Meteo có chỗ viết Ð (chữ Iceland) thay cho Đ.
     place = str(result.get("noi", "")).split(",")[0].strip().replace("\u00d0", "Đ").replace("\u00f0", "đ")
     wanted = {1: ["hom_nay"], 2: ["ngay_mai"], 3: ["ngay_mai", "ngay_kia"]}[min(max(days, 1), 3)]
     if not place or any(k not in result for k in wanted):
         return None
+
+    def sky(day: dict[str, str]) -> str:
+        return "" if day["troi"] == UNKNOWN_WEATHER else f"{day['troi']}, "
+
     chosen = [result[k] for k in wanted]
-    if days <= 1:
-        now = result.get("bay_gio", {})
-        parts = [p for p in (now.get("troi"), now.get("nhiet_do")) if p and p != UNKNOWN_WEATHER]
-        today = {**chosen[0], "troi": UNKNOWN_WEATHER} if chosen[0]["troi"] == now.get("troi") else chosen[0]
-        text = (f"{place} bây giờ {', '.join(parts)}. " if parts else f"Ở {place}: ") + f"Hôm nay {_day_text(today)}."
-    else:
-        names = {"ngay_mai": "ngày mai", "ngay_kia": "ngày kia"}
-        text = f"Ở {place}, " + "; ".join(f"{names[k]} {_day_text(d)}" for k, d in zip(wanted, chosen)) + "."
-    if any(int(d.get("kha_nang_mua", "0").split()[0]) >= 60 for d in chosen):
-        text += " Bạn nhớ mang ô nhé."
-    return text
+    if days >= 3:
+        return f"Ở {place}, " + "; ".join(
+            f"{name} {sky(d)}{_range(d)}" for name, d in zip(("ngày mai", "ngày kia"), chosen)) + "."
+    if days == 2:
+        return f"Ở {place}, ngày mai {sky(chosen[0])}{_range(chosen[0])}{_rain(chosen[0])}."
+    now = result.get("bay_gio", {})
+    parts = [p for p in (now.get("troi"), now.get("nhiet_do")) if p and p != UNKNOWN_WEATHER]
+    if not parts:
+        return f"Ở {place}, hôm nay {sky(chosen[0])}{_range(chosen[0])}{_rain(chosen[0])}."
+    return f"{place} bây giờ {', '.join(parts)}. Hôm nay {_range(chosen[0])}{_rain(chosen[0])}."
+
+
+PLACE_IN_TEXT = re.compile(r"\b(?:ở|tại|còn|thế|tiết|trời)\s+(?=(?:thành phố\s+|tỉnh\s+)?(\w+(?:\s+\w+){0,4}))", re.I)
+
+
+def guess_place(text: str) -> str | None:
+    """Đoán tên nơi viết hoa trong câu nói ("Thời tiết ở Đà Lạt thì sao" → "Đà Lạt"). None: nơi mặc định."""
+    for m in PLACE_IN_TEXT.finditer(text):
+        name = list(takewhile(lambda w: w[0].isupper(), m.group(1).split()))
+        if name:
+            return " ".join(name)
+    return None
 
 
 class WeatherTool(Tool):
@@ -309,6 +328,7 @@ class WeatherTool(Tool):
 
     def __init__(self, service: WeatherService):
         self.service = service
+        self._tasks: set[asyncio.Task] = set()
         self.prompt_hint = (
             f"get_weather: CHỈ gọi khi câu người dùng vừa nói hỏi về thời tiết, trời mưa nắng, nóng lạnh, có cần mang ô. "
             "Câu chào hỏi, tâm sự hay chuyện khác thì KHÔNG gọi, kể cả khi trước đó vừa nói về thời tiết. "
@@ -318,6 +338,34 @@ class WeatherTool(Tool):
             "Chỉ dùng đúng số liệu công cụ trả về, giữ nguyên chữ số và đơn vị như trong kết quả (31 độ C, 60 phần trăm), nhắc tên nơi. "
             "Kết quả có trường loi thì nói thật là chưa lấy được thời tiết, tuyệt đối không đoán số."
         )
+
+    def _key(self, location: str | None, days: int) -> tuple[str, int]:
+        return ("" if self.service.is_default(location) else _norm(location or ""), max(days, 2))
+
+    def prefetch(self, user_text: str, turn: TurnContext) -> None:
+        """Lấy sẵn thời tiết nơi đoán được trong câu nói, cùng lúc với lần hỏi LLM đầu tiên.
+        Đoán sai thì chỉ thừa một yêu cầu, công cụ vẫn lấy đúng nơi LLM yêu cầu."""
+        place, days = guess_place(user_text), 3 if re.search(r"ngày kia|(3|ba) ngày", user_text, re.I) else 1
+
+        async def fetch() -> WeatherError | None:
+            try:
+                await self.service.get(place, days)
+            except WeatherError as e:
+                return e
+            return None
+
+        task = asyncio.create_task(fetch())
+        self._tasks.add(task)  # giữ tham chiếu để việc không bị dọn giữa chừng
+        task.add_done_callback(self._tasks.discard)
+        turn.prefetched[(self.name, *self._key(place, days))] = task
+
+    async def _get(self, location: str | None, days: int, turn: TurnContext | None) -> tuple[dict[str, Any], bool]:
+        task = turn.prefetched.get((self.name, *self._key(location, min(max(days, 1), 3)))) if turn else None
+        if task is not None:
+            error = await asyncio.shield(task)
+            if error is not None:
+                raise error  # vừa thử (kể cả thử lại) xong, không gọi thêm
+        return await self.service.get(location, days)  # đã lấy sẵn thì có ngay từ bộ nhớ tạm
 
     async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         location = args.get("location")
@@ -329,7 +377,7 @@ class WeatherTool(Tool):
             days = 1
         try:
             summary, cached = await asyncio.wait_for(
-                self.service.get(location, days), timeout=self.service.total_budget
+                self._get(location, days, turn), timeout=self.service.total_budget
             )
         except WeatherError as e:
             if e.kind == "not_found":
@@ -347,6 +395,8 @@ class WeatherTool(Tool):
             return None
 
     async def aclose(self) -> None:
+        for t in list(self._tasks):
+            t.cancel()
         await self.service.aclose()
 
 

@@ -63,6 +63,8 @@ voice:
     device: cuda
     compute_type: float16
     beam_size: 5
+    # Chỉ nghe đoạn có tiếng người (0 đến 1, 0 là tắt). Cao: bớt câu bịa từ tiếng ồn, nhưng dễ bỏ sót người nói nhỏ.
+    vad_threshold: 0.35
   # Giới hạn mỗi lần gửi ghi âm.
   max_seconds: 30
   max_upload_mb: 3
@@ -70,11 +72,15 @@ voice:
   silence_rms: 0.005
   # Câu whisper hay tự bịa khi chỉ có tiếng ồn: gặp thì coi như không nghe được gì.
   hallucinations:
-    - Hẹn gặp lại các bạn trong những video tiếp theo
-    - Cảm ơn các bạn đã theo dõi
-    - Cảm ơn các bạn đã xem video
-    # Dấu * thay cho vài chữ bất kỳ (ở đây là tên kênh, mỗi lần bịa một tên).
-    - Hãy subscribe cho kênh * để không bỏ lỡ những video hấp dẫn
+    # Dấu * thay cho chữ bất kỳ. Toàn câu chào kết của video trên mạng, người dùng hầu như không nói với nhân vật.
+    - "*hẹn gặp lại các bạn*"
+    - "*cảm ơn các bạn đã theo dõi*"
+    - "*cảm ơn các bạn đã xem*"
+    - "*cảm ơn các bạn đã lắng nghe*"
+    - "*đăng ký kênh*"
+    - "*ủng hộ kênh*"
+    - "*subscribe cho kênh*"
+    - "*không bỏ lỡ những video*"
     - Thank you for watching
   # Bộ đọc: vieneu (tự nhiên hơn, 48 kHz, khoảng 1 giây mỗi câu) hoặc piper (nhanh, 0,2 giây mỗi câu).
   tts_engine: vieneu

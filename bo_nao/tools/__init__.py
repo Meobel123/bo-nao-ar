@@ -35,6 +35,8 @@ class TurnContext:
     # Brain gắn chúng vào câu trả lời sau cổng kiểm tra; LLM không tự viết lệnh.
     commands: list[dict[str, Any]] = field(default_factory=list)
     action: str | None = None
+    # Việc công cụ làm sẵn trong lúc chờ LLM (xem Tool.prefetch), theo khóa riêng của công cụ.
+    prefetched: dict[Any, Any] = field(default_factory=dict)
     _windows: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -80,6 +82,9 @@ class Tool(ABC):
     @abstractmethod
     async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         """Chạy công cụ. Không ném lỗi: lỗi thì trả về {"loi": "..."} để LLM nói thật."""
+
+    def prefetch(self, user_text: str, turn: TurnContext) -> None:
+        """Lấy sẵn dữ liệu trong lúc chờ LLM quyết định có gọi công cụ không. Chỉ dùng cho việc đọc, không đổi gì."""
 
     # Cảm xúc đi kèm câu mẫu khi công cụ chạy được (chạy lỗi thì luôn là neutral).
     template_emotion: str = "neutral"
