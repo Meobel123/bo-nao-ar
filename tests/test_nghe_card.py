@@ -11,7 +11,10 @@ import pytest
 
 from bo_nao import giong
 from bo_nao.giong import (
+    FW_DIR,
+    FW_FILES,
     FasterWhisperSTT,
+    ModelFile,
     FirstWorkingSTT,
     SpeechToText,
     VoiceError,
@@ -22,7 +25,6 @@ from bo_nao.giong import (
 )
 
 CFG = {"enabled": True, "stt_model": "mo_hinh/ggml.bin", "language": "vi"}
-REPO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
 
 class FakeSegment:
@@ -48,21 +50,21 @@ def fake_fw(monkeypatch):
     FakeWhisperModel.created = []
     fw = types.ModuleType("faster_whisper")
     fw.WhisperModel = FakeWhisperModel
-    fw.downloads = []
-    fw.download_model = lambda name, cache_dir=None: fw.downloads.append((name, cache_dir))
-    utils = types.ModuleType("faster_whisper.utils")
-    utils._MODELS = {"large-v3-turbo": REPO}
     monkeypatch.setitem(sys.modules, "faster_whisper", fw)
-    monkeypatch.setitem(sys.modules, "faster_whisper.utils", utils)
     return fw
 
 
+SMALL = [ModelFile(f"{FW_DIR}/model.bin", "https://x/model.bin", 3), ModelFile(f"{FW_DIR}/config.json", "https://x/c", 2)]
+
+
 def stt(tmp_path, **kw):
-    return FasterWhisperSTT("large-v3-turbo", tmp_path, **kw)
+    return FasterWhisperSTT(tmp_path, files=SMALL, **kw)
 
 
-def mark_downloaded(tmp_path):
-    (tmp_path / ("models--" + REPO.replace("/", "--"))).mkdir()
+def mark_downloaded(tmp_path, sizes=(3, 2)):
+    for f, n in zip(SMALL, sizes):
+        (tmp_path / f.path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f.path).write_bytes(b"x" * n)
 
 
 def test_engine_choice(monkeypatch):
@@ -88,7 +90,7 @@ def test_make_stt_auto_with_card_has_backup(monkeypatch):
     assert isinstance(s, FirstWorkingSTT)
     assert isinstance(s.primary, FasterWhisperSTT) and isinstance(s.backup, WhisperCppSTT)
     assert s.primary.compute_type == "int8_float16" and s.primary.beam_size == 2
-    assert s.primary.model == "large-v3-turbo" and s.primary.device == "cuda"
+    assert s.primary.device == "cuda" and s.primary.files is FW_FILES
 
 
 def test_threads_auto(monkeypatch):
@@ -103,7 +105,17 @@ def test_project_settings_use_auto():
 
     v = config.settings()["voice"]
     assert v["stt_engine"] == "auto" and v["threads"] == "auto"
-    assert v["faster_whisper"]["model"] == "large-v3-turbo"
+    assert v["faster_whisper"]["device"] == "cuda"
+
+
+def test_card_model_files_pinned():
+    """5 file của mô hình, khóa đúng một phiên bản, có mã kiểm tra, nằm trong mo_hinh/."""
+    names = sorted(f.path.rsplit("/", 1)[1] for f in FW_FILES)
+    assert names == ["config.json", "model.bin", "preprocessor_config.json", "tokenizer.json", "vocabulary.json"]
+    for f in FW_FILES:
+        assert f.path.startswith("mo_hinh/faster-whisper-large-v3-turbo/")
+        assert "/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/" in f.url and len(f.sha256) == 64
+    assert sum(f.size for f in FW_FILES) > 1_600_000_000
 
 
 def test_transcribe_joins_segments(fake_fw, tmp_path):
@@ -111,9 +123,8 @@ def test_transcribe_joins_segments(fake_fw, tmp_path):
     s = stt(tmp_path, beam_size=3)
     assert s.transcribe(np.zeros(16000, dtype=np.float32)) == "Xin chào bạn nhé"
     m = FakeWhisperModel.created[0]
-    assert m.name == "large-v3-turbo"
-    assert m.kw["device"] == "cuda" and m.kw["compute_type"] == "float16" and m.kw["local_files_only"] is True
-    assert m.kw["download_root"] == str(tmp_path)
+    assert m.name == str(tmp_path / FW_DIR)  # nạp từ thư mục, không gọi mạng
+    assert m.kw == {"device": "cuda", "compute_type": "float16"}
     warmup, real = m.calls  # một lần nghe thử lúc nạp, một lần thật
     assert real["language"] == "vi" and real["beam_size"] == 3 and real["condition_on_previous_text"] is False
 
@@ -126,7 +137,10 @@ def test_load_once(fake_fw, tmp_path):
     assert len(FakeWhisperModel.created) == 1
 
 
-def test_missing_model_says_how_to_download(fake_fw, tmp_path):
+@pytest.mark.parametrize("sizes", [None, (1, 2)])  # chưa tải, hoặc tải dở (sai kích thước)
+def test_missing_model_says_how_to_download(fake_fw, tmp_path, sizes):
+    if sizes:
+        mark_downloaded(tmp_path, sizes)
     with pytest.raises(VoiceError) as e:
         stt(tmp_path).load()
     assert e.value.code == "voice_off" and "giong tai" in e.value.text
@@ -140,9 +154,11 @@ def test_missing_library_says_so(monkeypatch, tmp_path):
     assert "faster-whisper" in e.value.text
 
 
-def test_download_uses_project_cache(fake_fw, tmp_path):
-    stt(tmp_path).download()
-    assert fake_fw.downloads == [("large-v3-turbo", str(tmp_path))]
+def test_download_uses_project_downloader(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(giong, "download", lambda files, root: calls.append((files, root)) or ["x"])
+    assert stt(tmp_path).download() == ["x"]
+    assert calls == [(SMALL, tmp_path)]
 
 
 class Fake(SpeechToText):
@@ -201,16 +217,17 @@ def test_cuda_available_false_without_library(monkeypatch):
     assert giong.cuda_available() is False
 
 
-def test_tai_downloads_card_model_when_card(monkeypatch, fake_fw, capsys):
+def test_tai_downloads_card_model_when_card(monkeypatch):
     from bo_nao import config
 
-    monkeypatch.setattr(giong, "download", lambda: [])
+    calls = []
+    monkeypatch.setattr(giong, "download", lambda files=giong.MODEL_FILES, root=None: calls.append(files) or [])
     monkeypatch.setattr(giong, "cuda_available", lambda: True)
     monkeypatch.setattr(config, "settings", lambda: {"voice": {**CFG, "stt_engine": "auto", "tts_engine": "piper"}})
     assert giong.main(["tai"]) == 0
-    assert [name for name, _ in fake_fw.downloads] == ["large-v3-turbo"]
+    assert calls == [giong.MODEL_FILES, FW_FILES]
 
-    fake_fw.downloads.clear()
+    calls.clear()
     monkeypatch.setattr(giong, "cuda_available", lambda: False)
     assert giong.main(["tai"]) == 0
-    assert fake_fw.downloads == []  # máy không có card: không tải 1,6 GB vô ích
+    assert calls == [giong.MODEL_FILES]  # máy không có card: không tải 1,6 GB vô ích

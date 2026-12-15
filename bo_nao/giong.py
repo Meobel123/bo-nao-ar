@@ -178,6 +178,23 @@ class WhisperCppSTT(SpeechToText):
         return " ".join(s.text.strip() for s in segments)
 
 
+# Mô hình large-v3-turbo cho faster-whisper, khóa đúng một phiên bản (mã commit) trên Hugging Face.
+# Tải bằng download() (có tiến độ, kiểm tra mã sha256) thay vì thư viện huggingface_hub:
+# ngày 2026-12-15 trên Windows, huggingface_hub tải đứng yên ở 4 MB, không báo gì.
+FW_DIR = "mo_hinh/faster-whisper-large-v3-turbo"
+_FW_URL = f"{HF}/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
+FW_FILES = [
+    ModelFile(f"{FW_DIR}/{name}", f"{_FW_URL}/{name}", size, sha)
+    for name, size, sha in [
+        ("model.bin", 1617884929, "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"),
+        ("config.json", 2263, "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e"),
+        ("preprocessor_config.json", 340, "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"),
+        ("tokenizer.json", 2710337, "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"),
+        ("vocabulary.json", 1068114, "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"),
+    ]
+]
+
+
 def auto_threads() -> int:
     """Số luồng cho whisper.cpp khi cấu hình ghi "auto": số nhân máy trừ 2, trong khoảng 4 đến 8."""
     return max(4, min(8, (os.cpu_count() or 4) - 2))
@@ -226,36 +243,29 @@ def cuda_available() -> bool:
 class FasterWhisperSTT(SpeechToText):
     """Nghe bằng faster-whisper trên card NVIDIA (máy Windows). Cùng mô hình large-v3-turbo như whisper.cpp.
 
-    Mô hình (khoảng 1,6 GB) tải từ Hugging Face vào cache_dir trong thư mục dự án.
+    Mô hình (5 file, khoảng 1,6 GB, FW_FILES) tải bằng hàm download() vào FW_DIR trong thư mục dự án.
     """
 
-    def __init__(self, model: str, cache_dir: Path, language: str = "vi", device: str = "cuda",
-                 compute_type: str = "float16", beam_size: int = 5):
-        self.model = model
-        self.cache_dir = cache_dir
+    def __init__(self, root: Path = PROJECT_DIR, language: str = "vi", device: str = "cuda",
+                 compute_type: str = "float16", beam_size: int = 5, files: list[ModelFile] = FW_FILES):
+        self.root = root
+        self.files = files
         self.language = language
         self.device = device
         self.compute_type = compute_type
         self.beam_size = beam_size
         self._model = None
 
-    def repo(self) -> str:
-        try:
-            from faster_whisper.utils import _MODELS
-
-            return _MODELS.get(self.model, self.model)
-        except ImportError:
-            return self.model
+    @property
+    def model_dir(self) -> Path:
+        return self.root / FW_DIR
 
     def downloaded(self) -> bool:
-        return (self.cache_dir / ("models--" + self.repo().replace("/", "--"))).is_dir()
+        return all((self.root / f.path).is_file() and (self.root / f.path).stat().st_size == f.size
+                   for f in self.files)
 
-    def download(self) -> None:
-        add_nvidia_dll_dirs()
-        VieNeuTTS.use_cache(self.cache_dir, offline=False)
-        from faster_whisper import download_model
-
-        download_model(self.model, cache_dir=str(self.cache_dir))
+    def download(self) -> list[str]:
+        return download(self.files, self.root)
 
     def load(self) -> None:
         if self._model is not None:
@@ -267,14 +277,12 @@ class FasterWhisperSTT(SpeechToText):
             raise VoiceError("voice_off", "Chưa cài thư viện faster-whisper (chỉ có trên Windows). Chạy: uv sync") from e
         if not self.downloaded():
             raise VoiceError("voice_off", "Chưa có mô hình nghe faster-whisper. Chạy: uv run python -m bo_nao.giong tai")
-        VieNeuTTS.use_cache(self.cache_dir, offline=True)
         t0 = time.monotonic()
-        model = WhisperModel(self.model, device=self.device, compute_type=self.compute_type,
-                             download_root=str(self.cache_dir), local_files_only=True)
+        model = WhisperModel(str(self.model_dir), device=self.device, compute_type=self.compute_type)
         # Câu đầu tiên trên card chậm hơn hẳn (khởi tạo); nghe thử 1 giây im lặng để lượt thật không phải chờ.
         list(model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), language=self.language, beam_size=1)[0])
         self._model = model
-        log.info("Đã nạp mô hình nghe faster-whisper %s trên %s (%.1f giây)", self.model, self.device,
+        log.info("Đã nạp mô hình nghe faster-whisper large-v3-turbo trên %s (%.1f giây)", self.device,
                  time.monotonic() - t0)
 
     def transcribe(self, samples: np.ndarray) -> str:
@@ -532,11 +540,8 @@ def make_whispercpp(cfg: dict[str, Any]) -> WhisperCppSTT:
 
 def make_faster_whisper(cfg: dict[str, Any]) -> FasterWhisperSTT:
     f = cfg.get("faster_whisper") or {}
-    return FasterWhisperSTT(
-        f.get("model", "large-v3-turbo"), model_path(f.get("cache_dir", "mo_hinh/hf_cache")),
-        cfg.get("language", "vi"), f.get("device", "cuda"), f.get("compute_type", "float16"),
-        int(f.get("beam_size", 5)),
-    )
+    return FasterWhisperSTT(PROJECT_DIR, cfg.get("language", "vi"), f.get("device", "cuda"),
+                            f.get("compute_type", "float16"), int(f.get("beam_size", 5)))
 
 
 def make_stt(cfg: dict[str, Any]) -> SpeechToText:
@@ -612,7 +617,7 @@ def main(argv: list[str]) -> int:
     try:
         download()
         if cfg.get("enabled", False) and stt_engine(cfg) == "faster_whisper":
-            print("Có card NVIDIA: đang tải mô hình nghe faster-whisper (khoảng 1,6 GB, lần đầu)…", flush=True)
+            print("Có card NVIDIA: tải thêm mô hình nghe faster-whisper (khoảng 1,6 GB, lần đầu).", flush=True)
             make_faster_whisper(cfg).download()
             print("Xong: mô hình nghe faster-whisper")
         if cfg.get("tts_engine") == "vieneu":

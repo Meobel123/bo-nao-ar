@@ -55,14 +55,13 @@ voice:
   stt_model: mo_hinh/ggml-large-v3-turbo-q5_0.bin
   # Số luồng CPU cho whisper.cpp. auto: số nhân máy trừ 2, từ 4 đến 8.
   threads: auto
-  # faster-whisper trên card NVIDIA (chỉ cài trên Windows). Cùng mô hình large-v3-turbo, khoảng 1,6 GB.
+  # faster-whisper trên card NVIDIA (chỉ cài trên Windows). Cùng mô hình large-v3-turbo, khoảng 1,6 GB,
+  # nằm ở mo_hinh/faster-whisper-large-v3-turbo/ (tải bằng lệnh giong tai).
   # Đo ngày 2026-12-15: whisper.cpp trên CPU máy Windows (i5-12450HX) mất 15 đến 25 giây mỗi câu 3 giây.
   faster_whisper:
-    model: large-v3-turbo
     device: cuda
     compute_type: float16
     beam_size: 5
-    cache_dir: mo_hinh/hf_cache
   # Giới hạn mỗi lần gửi ghi âm.
   max_seconds: 30
   max_upload_mb: 3
