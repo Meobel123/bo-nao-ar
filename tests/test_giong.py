@@ -138,6 +138,20 @@ def test_hallucinations_dropped(fake):
     assert text == ""
 
 
+@pytest.mark.parametrize("fake", [
+    "Hãy subscribe cho kênh La La School Để không bỏ lỡ những video hấp dẫn",  # gặp thật ngày 2026-12-15
+    "Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn.",
+])
+def test_hallucinated_subscribe_any_channel_dropped(fake):
+    assert run(service(FakeSTT(fake)).listen(tone(1.0)))[0] == ""
+
+
+@pytest.mark.parametrize("said", ["Tôi có hỏi về La La School đâu?", "Hãy subscribe cho kênh của mình nha",
+                                  "Cảm ơn các bạn đã theo dõi mình hôm nay"])
+def test_real_sentences_kept(said):
+    assert run(service(FakeSTT(said)).listen(tone(1.0)))[0] == said
+
+
 def test_upload_too_big():
     with pytest.raises(VoiceError) as e:
         run(service(max_upload_mb=0.01).listen(tone(1.0)))

@@ -73,7 +73,8 @@ voice:
     - Hẹn gặp lại các bạn trong những video tiếp theo
     - Cảm ơn các bạn đã theo dõi
     - Cảm ơn các bạn đã xem video
-    - Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn
+    # Dấu * thay cho vài chữ bất kỳ (ở đây là tên kênh, mỗi lần bịa một tên).
+    - Hãy subscribe cho kênh * để không bỏ lỡ những video hấp dẫn
     - Thank you for watching
   # Bộ đọc: vieneu (tự nhiên hơn, 48 kHz, khoảng 1 giây mỗi câu) hoặc piper (nhanh, 0,2 giây mỗi câu).
   tts_engine: vieneu

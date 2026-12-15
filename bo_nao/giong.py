@@ -131,6 +131,11 @@ def _fold(text: str) -> str:
     return re.sub(r"[^\w]+", " ", text.lower()).strip()
 
 
+def _phrase_pattern(phrase: str) -> re.Pattern:
+    """Câu whisper hay bịa → mẫu so cả câu, không kể hoa thường và dấu câu. Dấu * thay cho vài chữ bất kỳ."""
+    return re.compile(r" .{1,60}? ".join(re.escape(_fold(part)) for part in phrase.split("*")))
+
+
 # ----- Bộ nghe, bộ đọc -----
 
 class SpeechToText(ABC):
@@ -443,7 +448,7 @@ class VoiceService:
         self.max_bytes = int(float(cfg.get("max_upload_mb", 3)) * 1024 * 1024)
         self.silence_rms = float(cfg.get("silence_rms", 0.005))
         self.max_chars = int(cfg.get("max_chars", 300))
-        self.hallucinations = {_fold(h) for h in cfg.get("hallucinations", [])}
+        self.hallucinations = [_phrase_pattern(h) for h in cfg.get("hallucinations", [])]
         self._stt_lock = threading.Lock()
         self._tts_lock = threading.Lock()
 
@@ -486,7 +491,8 @@ class VoiceService:
                 return self.stt.transcribe(samples)
 
         text = " ".join((await asyncio.to_thread(run)).split())
-        if _fold(text) in self.hallucinations or not _fold(text):
+        folded = _fold(text)
+        if not folded or any(p.fullmatch(folded) for p in self.hallucinations):
             return "", seconds
         return text, seconds
 

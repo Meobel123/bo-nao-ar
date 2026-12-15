@@ -135,9 +135,15 @@ def test_model_still_calling_tool_when_forbidden_is_retried_then_bad_output():
     llm = FakeLLM([tool_call(), tool_call(), reply_json("Được rồi")])
     r = asyncio.run(brain_with(llm, tool).respond("trời", ShortTermMemory()))
     assert r.reply.text == "Được rồi" and len(llm.calls) == 3
+    # Thời tiết có câu mẫu: hỏng hai lần thì nói câu mẫu. Công cụ không có câu mẫu thì báo lỗi.
+    llm3 = FakeLLM([tool_call(), tool_call(), tool_call()])
+    r = asyncio.run(brain_with(llm3, tool).respond("trời", ShortTermMemory()))
+    assert "34 độ C" in r.reply.text
+    plain = weather_tool()
+    plain.template_reply = lambda args, result: None
     llm2 = FakeLLM([tool_call(), tool_call(), tool_call()])
     with pytest.raises(BadOutput):
-        asyncio.run(brain_with(llm2, weather_tool()).respond("trời", ShortTermMemory()))
+        asyncio.run(brain_with(llm2, plain).respond("trời", ShortTermMemory()))
 
 
 def test_gemini_forbid_tool_calls_sets_mode_none():

@@ -255,6 +255,37 @@ class WeatherService:
         await self._http.aclose()
 
 
+def _day_text(day: dict[str, str]) -> str:
+    """{"troi": "mưa vừa", "thap_nhat": "16 độ C", …} → "mưa vừa, từ 16 đến 18 độ C, khả năng mưa 90 phần trăm"."""
+    parts = [] if day["troi"] == UNKNOWN_WEATHER else [day["troi"]]
+    parts.append(f"từ {day['thap_nhat'].removesuffix(' độ C')} đến {day['cao_nhat']}")
+    if "kha_nang_mua" in day:
+        parts.append(f"khả năng mưa {day['kha_nang_mua']}")
+    return ", ".join(parts)
+
+
+def template_text(result: dict[str, Any], days: int = 1) -> str | None:
+    """Câu nói theo mẫu từ bản tóm tắt thời tiết: chỉ ghép số liệu có sẵn, không đoán gì thêm."""
+    # "Ðà Lạt, Lam Dong, Việt Nam" → "Đà Lạt": tỉnh của Open-Meteo hay thiếu dấu, đọc lên nghe lạ.
+    # Open-Meteo có chỗ viết Ð (chữ Iceland) thay cho Đ.
+    place = str(result.get("noi", "")).split(",")[0].strip().replace("\u00d0", "Đ").replace("\u00f0", "đ")
+    wanted = {1: ["hom_nay"], 2: ["ngay_mai"], 3: ["ngay_mai", "ngay_kia"]}[min(max(days, 1), 3)]
+    if not place or any(k not in result for k in wanted):
+        return None
+    chosen = [result[k] for k in wanted]
+    if days <= 1:
+        now = result.get("bay_gio", {})
+        parts = [p for p in (now.get("troi"), now.get("nhiet_do")) if p and p != UNKNOWN_WEATHER]
+        today = {**chosen[0], "troi": UNKNOWN_WEATHER} if chosen[0]["troi"] == now.get("troi") else chosen[0]
+        text = (f"{place} bây giờ {', '.join(parts)}. " if parts else f"Ở {place}: ") + f"Hôm nay {_day_text(today)}."
+    else:
+        names = {"ngay_mai": "ngày mai", "ngay_kia": "ngày kia"}
+        text = f"Ở {place}, " + "; ".join(f"{names[k]} {_day_text(d)}" for k, d in zip(wanted, chosen)) + "."
+    if any(int(d.get("kha_nang_mua", "0").split()[0]) >= 60 for d in chosen):
+        text += " Bạn nhớ mang ô nhé."
+    return text
+
+
 class WeatherTool(Tool):
     # Khai báo đúng như bản giao việc.
     name = "get_weather"
@@ -308,6 +339,12 @@ class WeatherTool(Tool):
             return {"loi": "Lấy thời tiết quá lâu. Hãy nói thật là chưa lấy được, tuyệt đối không đoán số liệu."}
         summary["_cached"] = cached  # chỉ để ghi log, được bỏ trước khi đưa cho LLM
         return summary
+
+    def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
+        try:
+            return template_text(result, int(args.get("days") or 1))
+        except (KeyError, TypeError, ValueError):
+            return None
 
     async def aclose(self) -> None:
         await self.service.aclose()

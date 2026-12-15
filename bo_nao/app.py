@@ -337,7 +337,8 @@ async def _answer(ws: WebSocket, msg: UserText, brain: Brain, session: Session, 
     """Hỏi bộ não, tạo giọng đọc; trả về tin sẽ gửi (reply hoặc error)."""
     try:
         gated = await asyncio.wait_for(
-            brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status, base_url=base_url),
+            brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status, base_url=base_url,
+                          deadline=deadline),
             timeout=max(deadline - time.monotonic(), 0.5),
         )
     except (asyncio.TimeoutError, LLMError, BadOutput) as e:
