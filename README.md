@@ -90,7 +90,7 @@ Làm trong **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter). Chép 
 
 **Giọng đọc trên Windows** dùng bản nén của cùng giọng Thục Đoan (khoảng 166 MB, lệnh ở bước 6 tự tải) để đọc nhanh hơn. Nếu nghe giọng méo hoặc rè, mở `config/settings.yaml`, đổi `precision: auto` thành `precision: fp32` rồi chạy lại server. Máy Mac dùng bản thường.
 
-**Câu trả lời thời tiết theo mẫu:** khi đã lấy được số liệu thời tiết mà Gemini chậm hoặc lỗi, server tự ghép câu từ số liệu, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C. Hôm nay từ 16 đến 18 độ C…", và chừa 3 giây để tạo giọng đọc. Những lượt đó có `"template": true` trong `logs/turns.jsonl`.
+**Câu trả lời theo mẫu:** khi đã lấy được thời tiết, hoặc đã bật, tắt nhạc, chỉnh âm lượng xong mà Gemini chậm hoặc lỗi, server tự nói câu có sẵn, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C…" hay "Mình bật bài … cho bạn nghe nha", và chừa 3 giây để tạo giọng đọc. Những lượt đó có `"template": true` trong `logs/turns.jsonl`. Gemini chậm ngay từ lần gọi đầu thì vẫn báo lỗi.
 
 **Giọng đọc chậm?** Tắt server rồi chạy `uv run python -m bo_nao.giong do` (khoảng 2 phút). Lệnh thử bản thường, bản nén với vài số luồng CPU và in dòng `NHANH NHẤT`; điền hai giá trị đó vào `precision` và `threads` của mục `vieneu` trong `config/settings.yaml`.
 

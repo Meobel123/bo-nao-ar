@@ -81,9 +81,12 @@ class Tool(ABC):
     async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         """Chạy công cụ. Không ném lỗi: lỗi thì trả về {"loi": "..."} để LLM nói thật."""
 
+    # Cảm xúc đi kèm câu mẫu khi công cụ chạy được (chạy lỗi thì luôn là neutral).
+    template_emotion: str = "neutral"
+
     def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
         """Câu trả lời theo mẫu từ kết quả vừa lấy, dùng khi LLM không kịp viết câu trả lời.
-        None: công cụ này không có câu mẫu."""
+        result có trường "loi" thì câu mẫu phải nói thật là chưa làm được. None: không có câu mẫu."""
         return None
 
     def failed(self, result: dict[str, Any]) -> bool:

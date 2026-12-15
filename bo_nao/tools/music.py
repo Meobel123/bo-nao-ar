@@ -314,6 +314,18 @@ class PlayMusicTool(Tool):
             "luu_y": "Nói ngắn gọn đã bật bài gì của ai. Không đọc địa chỉ web.",
         }
 
+    template_emotion = "happy"
+
+    def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
+        if "loi" in result:
+            return "Mình chưa bật được nhạc bạn muốn. Bạn thử nói tên bài hoặc tâm trạng khác nhé."
+        song = result.get("da_bat") or result.get("dang_phat")
+        if not song:
+            return None
+        artist = song.get("tac_gia") or ""
+        name = f"bài {song['ten_bai']}" + (f" của {artist}" if artist and artist != "Không rõ tác giả" else "")
+        return f"Mình bật {name} cho bạn nghe nha." if "da_bat" in result else f"Mình đang phát {name} rồi đó."
+
     async def aclose(self) -> None:
         await self.finder.jamendo.aclose()
 
@@ -333,6 +345,9 @@ class StopMusicTool(Tool):
         turn.commands.append({"cmd": "stop_music"})
         turn.action = "idle"
         return {"da_dung": True} if playing else {"da_dung": True, "ghi_chu": "Lúc này vốn không có nhạc đang phát."}
+
+    def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
+        return "Lúc này không có nhạc đang phát mà." if "ghi_chu" in result else "Mình tắt nhạc rồi nha."
 
 
 class SetVolumeTool(Tool):
@@ -360,6 +375,10 @@ class SetVolumeTool(Tool):
         level = round(min(max(level, 0.0), 1.0), 2)
         turn.commands.append({"cmd": "set_volume", "level": level})
         return {"am_luong_moi": f"{round(level * 100)} phần trăm"}
+
+    def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
+        level = result.get("am_luong_moi")
+        return f"Mình chỉnh âm lượng thành {level} rồi nha." if level else None
 
 
 def make_music_tools(cfg: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None) -> list[Tool]:

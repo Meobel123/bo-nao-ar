@@ -3,14 +3,17 @@
 import asyncio
 import time
 
+import httpx
 import pytest
 
 from bo_nao import brain as brain_mod
 from bo_nao.llm import LLMError
 from bo_nao.memory import ShortTermMemory
-from bo_nao.state import CharacterState
+from bo_nao.state import DANCES, CharacterState
+from bo_nao.tools.music import PlayMusicTool
 from bo_nao.tools.weather import template_text
 from tests.conftest import FakeLLM, reply_json, tool_call
+from tests.test_music import music_brain, respond
 from tests.test_tool_flow import brain_with, network_down, weather_tool
 
 DATA = {
@@ -86,3 +89,43 @@ def test_template_keeps_sitting():
     state.apply("sit", [])
     r, _ = ask(FakeLLM([tool_call(days=1), LLMError("timeout", "chậm")]), state=state)
     assert r.reply.action == "sit"
+
+
+# ----- Nhạc -----
+
+SLOW = LLMError("timeout", "chậm")
+
+
+def play(tmp_path, text, call, state=None, **kw):
+    state = state or CharacterState()
+    return respond(music_brain(tmp_path, FakeLLM([call, SLOW]), **kw), text, state), state
+
+
+def test_play_music_template_still_plays_and_dances(tmp_path):
+    r, _ = play(tmp_path, "bật bài Mưa Hồng đi", tool_call("play_music", query="Mưa Hồng"))
+    assert r.reply.text == "Mình bật bài Mưa Hồng của Trịnh Công Sơn cho bạn nghe nha."
+    assert [c["cmd"] for c in r.reply.commands] == ["play_music"]
+    assert r.reply.action in DANCES and r.reply.emotion == "happy"
+
+
+def test_play_music_template_without_artist():
+    song = {"da_bat": {"ten_bai": "Mưa", "tac_gia": "Không rõ tác giả"}}
+    assert PlayMusicTool(None).template_reply({}, song) == "Mình bật bài Mưa cho bạn nghe nha."
+
+
+def test_play_music_not_found_template_is_honest(tmp_path):
+    r, _ = play(tmp_path, "bật nhạc bài xyz", tool_call("play_music", query="xyzxyz"),
+                handler=lambda req: httpx.Response(500))
+    assert "chưa bật được" in r.reply.text and r.reply.commands == []
+    assert r.reply.action == "idle" and r.reply.emotion == "neutral"
+
+
+def test_stop_and_volume_templates(tmp_path):
+    state = CharacterState()
+    state.apply("dance_graceful", [{"cmd": "play_music", "url": "http://x/a.mp3", "title": "A", "artist": "B", "license": "C"}])
+    r, _ = play(tmp_path, "tắt nhạc đi", tool_call("stop_music"), state)
+    assert r.reply.text == "Mình tắt nhạc rồi nha." and r.reply.action == "idle"
+    assert [c["cmd"] for c in r.reply.commands] == ["stop_music"]
+    r, _ = play(tmp_path, "nhỏ tiếng xuống", tool_call("set_volume", level=0.4))
+    assert r.reply.text == "Mình chỉnh âm lượng thành 40 phần trăm rồi nha."
+    assert r.reply.commands == [{"cmd": "set_volume", "level": 0.4}]
