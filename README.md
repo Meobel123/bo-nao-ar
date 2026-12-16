@@ -141,6 +141,37 @@ Rồi mở trang thử ở `http://localhost:8000`. Tắt server: bấm `Ctrl+C`
   Rồi khởi động lại server. Trên trang thử: tích "🔊 Đọc thành tiếng", bấm "🎤 Nói", nói một câu, bấm "⏹ Dừng". Trang gửi giọng nói qua WebSocket giống hệt Unity (`audio_start`, khung âm thanh, `audio_end`), hiện chữ server nghe được (`transcript`), rồi phát giọng nhân vật từ `voice_url` trong câu trả lời và ghi độ trễ từ lúc bấm Dừng tới lúc nghe tiếng. Micro chỉ dùng được khi mở trang bằng `http://localhost:8000` (trình duyệt chặn micro ở địa chỉ mạng không có https). File giọng lưu ở `data/giong/`, tự xóa sau 60 phút. Chi tiết cho Unity: xem `PROTOCOL.md`.
 - An toàn: lượt nào nhân vật đã tra internet thì server tự khóa mọi lệnh điều khiển (nhạc, âm lượng, thiết bị) trong lượt đó, để nội dung trên mạng không thể ra lệnh cho nhân vật.
 
+## Nối từ xa khi hai bên không cùng Wi-Fi (Tailscale)
+
+Dùng khi server ở một nơi, điện thoại và Unity ở nơi khác. **Tailscale** là ứng dụng tạo một mạng riêng, để các máy ở xa thấy nhau như đang cùng Wi-Fi. Server không phải sửa gì: địa chỉ giọng đọc và nhạc tự theo địa chỉ mà điện thoại đang nối vào.
+
+**Không mở cổng 8000 trên modem để đưa server ra internet.** Server chưa có mật khẩu, người lạ vào được sẽ dùng hết lượt gọi AI và xem được ký ức của nhân vật.
+
+**Bên giữ server (Windows):**
+
+1. Tải Tailscale ở trang `tailscale.com`, mục Download. Cài xong thì bấm biểu tượng Tailscale ở góc dưới bên phải màn hình và đăng nhập.
+2. Chạy server như mục trên. Windows hỏi về tường lửa thì chọn **Allow**.
+3. Xem địa chỉ của máy trong mạng Tailscale (dạng `100.x.x.x`):
+
+   ```powershell
+   tailscale ip -4
+   ```
+
+4. Thử trước một mình: cài Tailscale trên điện thoại, đăng nhập cùng tài khoản, **tắt Wi-Fi để dùng 4G**, mở trình duyệt vào `http://<địa chỉ 100.x.x.x>:8000` rồi gõ một câu. Đúng khi nhân vật trả lời và có tiếng. (Nút "🎤 Nói" không dùng được từ điện thoại vì trình duyệt chặn micro; ứng dụng Unity không bị vậy.)
+5. Chia sẻ máy cho người kia: vào trang quản lý của Tailscale, mục **Machines**, tìm máy chạy server, mở menu của máy đó, chọn **Share**. Gửi lời mời qua email, hoặc chép link mời gửi riêng cho người đó. Giữ link này như mật khẩu. Người nhận chỉ thấy đúng máy này.
+
+**Bên dùng Unity:**
+
+1. Cài Tailscale và đăng nhập bằng tài khoản của mình, trên **điện thoại thử** và trên **máy tính** nếu chạy thử ngay trong Unity.
+2. Mở lời mời và đồng ý nhận máy.
+3. Xem địa chỉ của máy server trong ứng dụng Tailscale của mình. Thường trùng với địa chỉ ở bước 3 bên trên, nhưng có thể khác.
+4. Mở trình duyệt trên điện thoại vào `http://<địa chỉ đó>:8000`. Thấy trang thử thì mới nối Unity vào `ws://<địa chỉ đó>:8000/ws`.
+5. Trong Unity, cho phép kết nối `http` và `ws` không mã hóa (Player Settings, mục "Allow downloads over HTTP"), vì Unity và Android có thể chặn mặc định.
+
+**Không nối được thì kiểm tra lần lượt:** server đang chạy; Tailscale trên cả hai máy đang bật; máy server không ngủ (cắm sạc, tắt chế độ ngủ); tường lửa Windows cho phép Python hoặc cổng 8000.
+
+**Lưu ý:** độ trễ có thêm thời gian đi qua internet. Nhân vật chỉ có một bộ nhớ chung, nên điều hai người kể sẽ lẫn vào nhau.
+
 ## Trò chuyện bằng dòng lệnh (không cần Unity)
 
 Server đang chạy ở một cửa sổ, mở thêm một cửa sổ khác trong thư mục dự án rồi chạy:
