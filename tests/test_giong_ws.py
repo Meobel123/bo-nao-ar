@@ -140,7 +140,7 @@ def test_silence_sends_empty_transcript_and_ask_again_without_llm(setup):
         assert ws.receive_json()["type"] == "status"
         assert ws.receive_json() == {"type": "transcript", "id": "t-3", "text": ""}
         reply = ws.receive_json()
-    assert reply["text"] == CFG["not_heard_text"] and reply["action"] == "idle" and reply["voice_url"]
+    assert reply["text"] == CFG["not_heard_text"] and "action" not in reply and reply["voice_url"]
     assert stt.calls == 0 and llm.calls == []
 
 
@@ -151,7 +151,7 @@ def test_not_heard_keeps_current_posture(setup):
         ws.receive_json(), ws.receive_json()
         speak(ws, "t-2", pcm(1.0, amp=0.0))
         ws.receive_json(), ws.receive_json()
-        assert ws.receive_json()["action"] == "sit"  # không tự đứng dậy chỉ vì không nghe rõ
+        assert "action" not in ws.receive_json()  # không tự đứng dậy chỉ vì không nghe rõ
 
 
 def test_voice_off_sends_empty_transcript_and_type_instead(setup):
@@ -253,10 +253,10 @@ def test_contract_messages():
     assert parse_incoming('{"type": "audio_start", "id": "t", "format": "mp3"}') is None
     assert parse_incoming('{"type": "audio_end"}') is None
     # Reply không có voice_url thì không gửi trường đó (không gửi null).
-    r = Reply(id="t", text="Chào", emotion="happy", action="idle")
+    r = Reply(id="t", text="Chào", action="idle")
     assert "voice_url" not in r.model_dump_json() and "voice_url" not in r.model_dump()
     with pytest.raises(ValueError):
-        Reply(id="t", text="Chào", emotion="happy", action="idle", voice_url="file:///etc/passwd")
+        Reply(id="t", text="Chào", action="idle", voice_url="file:///etc/passwd")
 
 
 def test_voice_files_expire_and_reject_odd_names(tmp_path):

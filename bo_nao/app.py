@@ -350,7 +350,7 @@ async def _answer(ws: WebSocket, msg: UserText, brain: Brain, session: Session, 
     voice_url = await make_voice_url(ws.app.state, r.text, base_url, deadline, trace["timings"])
     trace["outcome"] = "reply"
     trace["_reply_json"] = r.to_json()  # để ghi vào bộ nhớ sau khi đã gửi
-    return Reply(id=msg.id, text=r.text, emotion=r.emotion, action=r.action, commands=r.commands,
+    return Reply(id=msg.id, text=r.text, action=r.action, commands=r.commands,
                  voice_url=voice_url)
 
 
@@ -420,7 +420,7 @@ async def handle_music_ended(ws: WebSocket, session: Session, brain: Brain) -> N
     text = config.settings().get("music", {}).get("ended_text") or "Hết bài rồi nè."
     timings: dict[str, Any] = {}
     voice_url = await make_voice_url(ws.app.state, text, public_base_url(ws), time.monotonic() + TURN_TIMEOUT, timings)
-    out = Reply(id=f"server-{session.server_msgs}", text=text, emotion="happy", action="idle", commands=[],
+    out = Reply(id=f"server-{session.server_msgs}", text=text, action="idle", commands=[],
                 voice_url=voice_url)
     await ws.send_text(out.model_dump_json())
     session.state.apply("idle", [])
@@ -469,8 +469,8 @@ async def handle_audio_end(ws: WebSocket, audio: PendingAudio, brain: Brain, ses
         "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
     timings: dict[str, Any] = {"status_ms": status_ms, "stt_ms": stt_ms, "audio_seconds": round(seconds, 2)}
     voice_url = await make_voice_url(ws.app.state, say, base_url, t0 + TURN_TIMEOUT, timings)
-    out = Reply(id=audio.id, text=say, emotion="neutral", action=session.state.current_action, commands=[],
-                voice_url=voice_url)
+    # Bỏ trống action: nhân vật giữ nguyên việc đang làm.
+    out = Reply(id=audio.id, text=say, commands=[], voice_url=voice_url)
     if job is not None:
         job.committing = True
     await ws.send_text(out.model_dump_json())

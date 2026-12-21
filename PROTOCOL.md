@@ -1,12 +1,18 @@
 # Hợp đồng giao tiếp với Unity
 
-**Phiên bản: 0.3.0** (2026-12-14). Cùng số với trường `version` trong `contract.json`; đổi hợp đồng thì tăng số này ở cả hai nơi.
+**Phiên bản: 0.4.0** (2026-12-21). Cùng số với trường `version` trong `contract.json`; đổi hợp đồng thì tăng số này ở cả hai nơi.
 
-Theo mục "Hợp đồng giao tiếp với Unity" trong bản giao việc `docs/BAN_GIAO_VIEC_V2.pdf`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc. Danh sách máy đọc được nằm ở `contract.json`.
+Theo mục "Hợp đồng giao tiếp với Unity" trong bản giao việc `docs/BAN_GIAO_VIEC_V3.pdf`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc. Danh sách máy đọc được nằm ở `contract.json`.
 
 Sửa gì trong tệp này cũng phải báo chủ dự án (bên Unity) và cập nhật cả `contract.json`.
 
 **Các bản:**
+- 0.4.0 (2026-12-21), theo bản giao việc V3. **Unity phải sửa theo**, vì có trường bị bỏ:
+  - bỏ hẳn trường `emotion` (Unity tự lo khuôn miệng);
+  - `action` thành tùy chọn: không có nghĩa là giữ nguyên việc đang làm;
+  - thêm hành động `walk`, `happy`, `waving`; server không gửi `think` nữa;
+  - thêm lệnh `follow` (bật, tắt đi theo liên tục);
+  - đổi bảng thể loại nhạc sang điệu nhảy.
 - 0.3.0 (2026-12-14): thêm giọng nói theo bản giao việc V2: `audio_start`, khung âm thanh nhị phân, `audio_end`, tin `transcript`, trường tùy chọn `voice_url` trong `reply`.
 - 0.2.0 (2026-12-13): thêm mã lỗi `bad_output`.
 
@@ -18,7 +24,7 @@ Server và Unity nói chuyện qua WebSocket, mỗi tin là một đối tượn
 
 - Mỗi tin có trường type. Tin của người dùng có thêm id (Unity đặt); mọi tin trả lời cho lượt đó mang lại đúng id ấy.
 - Hai bên bỏ qua trường lạ chưa biết, để thêm trường mới không làm hỏng bên kia.
-- Server **không bao giờ** gửi cảm xúc hoặc hành động nằm ngoài danh sách bên dưới.
+- Server **không bao giờ** gửi hành động hoặc lệnh nằm ngoài danh sách bên dưới.
 - Trong 1 giây sau khi nhận tin của người dùng, server gửi một tin status. Nếu quá 15 giây chưa có câu trả lời thì gửi error.
 
 ## Tin từ Unity gửi lên
@@ -45,7 +51,7 @@ music_ended báo bài nhạc đã phát hết, để server gửi action: idle v
 Chi tiết:
 - Mỗi khung nhị phân dài bao nhiêu cũng được. Server nghe tối đa 30 giây đầu của một câu (`audio.max_seconds` trong `contract.json`), phần sau bỏ đi.
 - `sample_rate` (8000 đến 48000) và `channels` (1 hoặc 2) khác mặc định thì server tự đổi; thiếu hai trường này thì hiểu là 16000 và 1. `format` khác `pcm16` thì tin bị bỏ qua.
-- Không nghe được gì (im lặng, chỉ có tiếng ồn): `transcript` có `text` rỗng, rồi `reply` với câu nhờ nói lại ("Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"), `emotion` neutral, `action` giữ nguyên tư thế đang có (đang ngồi thì vẫn `sit`, đang nhảy thì vẫn điệu nhảy đó). Phần nghe đang tắt cũng vậy, với câu nhờ gõ chữ.
+- Không nghe được gì (im lặng, chỉ có tiếng ồn): `transcript` có `text` rỗng, rồi `reply` với câu nhờ nói lại ("Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"), không có `action` (nhân vật giữ nguyên việc đang làm). Phần nghe đang tắt cũng vậy, với câu nhờ gõ chữ.
 - Khung nhị phân tới khi chưa có `audio_start`, hoặc `audio_end` không khớp `id`: bỏ qua và ghi log, không đóng kết nối. `audio_start` mới tới khi câu trước chưa có `audio_end`: bỏ câu trước.
 
 ## Tin từ server gửi xuống
@@ -55,13 +61,20 @@ Chi tiết:
 
 {"type": "reply", "id": "t-001",
  "text": "Hôm nay trời nắng nhẹ, khoảng 31 độ, chiều có thể mưa rào.",
- "emotion": "happy", "action": "idle",
  "commands": []}
 
 {"type": "reply", "id": "t-002",
  "text": "Được rồi, mình bật bài này cho bạn nhé!",
- "emotion": "happy", "action": "dance_graceful",
+ "action": "dance_graceful",
  "commands": [{"cmd": "play_music", "title": "Tên bài", "artist": "Tên nghệ sĩ", "url": "https://...", "license": "CC BY"}]}
+
+{"type": "reply", "id": "t-004",
+ "text": "Được, mình đi theo bạn nhé.",
+ "commands": [{"cmd": "follow", "enabled": true}]}
+
+{"type": "reply", "id": "t-005",
+ "text": "Chào bạn, hôm nay của bạn thế nào?",
+ "action": "waving", "commands": []}
 
 {"type": "error", "id": "t-003", "code": "llm_timeout",
  "text": "Mình chưa kịp suy nghĩ xong, bạn nói lại giúp mình nhé?"}
@@ -70,7 +83,7 @@ Chi tiết:
 
 {"type": "reply", "id": "t-002",
  "text": "Hôm nay trời nắng nhẹ, khoảng 31 độ C nha.",
- "emotion": "happy", "action": "idle", "commands": [],
+ "commands": [],
  "voice_url": "http://192.168.1.5:8000/giong/3f2a9c0d4b5e6f708192a3b4c5d6e7f8.wav"}
 ```
 
@@ -96,33 +109,32 @@ Chi tiết:
 
 Unity nên coi mọi mã giống nhau: cho nhân vật đọc `text`. Mã chỉ để ghi log và gỡ lỗi.
 
-## Danh sách cảm xúc
-
-(khuôn mặt, đang được vẽ, có thể đổi trước khi chốt)
-
-| Giá trị   | Dùng khi                    |
-|-----------|-----------------------------|
-| neutral   | Mặc định                    |
-| happy     | Vui, khen, chào hỏi         |
-| sad       | Buồn, xin lỗi, tin xấu      |
-| angry     | Bực, phàn nàn (dùng rất ít) |
-| surprised | Bất ngờ, tin lạ             |
-| shy       | Ngại, được khen             |
-
 ## Danh sách hành động
 
-(lấy đúng theo bộ animation hiện có của nhân vật)
+(theo bản giao việc V3, 2026-12-21; lấy đúng theo bộ animation hiện có của nhân vật)
 
-| Giá trị                                            | Kiểu       | Dùng khi                                           |
-|----------------------------------------------------|------------|----------------------------------------------------|
-| idle                                               | đứng yên   | Mặc định; cũng là lệnh để đứng dậy hoặc dừng nhảy  |
-| think                                              | một lần    | Đang suy nghĩ, tra cứu, câu hỏi khó                |
-| laugh                                              | một lần    | Chuyện vui                                         |
-| sad                                                | một lần    | Chuyện buồn, xin lỗi                               |
-| sit                                                | giữ nguyên | Người dùng bảo ngồi hoặc nghỉ, trò chuyện thư giãn |
-| dance_graceful, dance_rumba, dance_passion, hiphop | lặp        | Khi bật nhạc hoặc người dùng bảo nhảy              |
+| Giá trị        | Kiểu       | Dùng khi |
+|----------------|------------|----------|
+| idle           | đứng yên   | Chỉ gửi khi cần đứng dậy, dừng nhảy hoặc dừng đi bộ |
+| walk           | một lần    | Đi bộ lại gần người dùng; tới khoảng cách gần tối thiểu thì dừng và về idle |
+| think          | tự động    | **Server không gửi.** Unity tự làm khi nhận `status`, giữ tới khi có `reply` |
+| laugh          | một lần    | Trò đùa hoặc tình huống rất buồn cười (khác với happy) |
+| happy          | một lần    | Vui vẻ nhẹ nhàng, bình thường |
+| sad            | một lần    | Tình huống buồn, thất vọng |
+| waving         | một lần    | Khi chào hoặc tạm biệt |
+| sit            | giữ nguyên | Khi được bảo ngồi |
+| dance_graceful | lặp        | Pop nhẹ nhàng, ballad |
+| dance_rumba    | lặp        | Đồng quê, Hawaii, Latin, R&B, jazz |
+| dance_passion  | lặp        | Nhạc điện tử, rock rất sôi động |
+| hiphop         | lặp        | Hiphop, rap, boombap, trap |
 
-Lưu ý quan trọng: hành động "một lần" tự quay về idle khi diễn xong, còn hành động "giữ nguyên" và "lặp" **kéo dài cho tới khi server gửi action: idle**. Vì vậy server phải nhớ nhân vật đang ngồi hoặc đang nhảy, và gửi idle khi hết nhạc hoặc khi cuộc trò chuyện cần đứng dậy.
+**`action` là trường tùy chọn.** Không có `action` nghĩa là không đổi gì: đang đứng, ngồi hay nhảy thì cứ giữ nguyên. Khi đó trường này không được gửi (không gửi `null`).
+
+Quy tắc server đang theo (chủ dự án chốt ngày 2026-12-21, các hành động không cắt ngang nhau):
+
+- Đang ngồi hoặc đang nhảy thì server không gửi `happy`, `laugh`, `sad`, `waving`. Nhân vật tiếp tục ngồi hoặc nhảy tới khi người dùng bảo đổi, hoặc hết nhạc.
+- Đang ngồi sẵn thì server không gửi lại `sit`, để Unity không diễn lại động tác ngồi xuống. Điệu nhảy cũng vậy.
+- Khi người dùng bảo đổi (đang ngồi mà bảo nhảy, đang nhảy mà bảo ngồi), server gửi thẳng hành động mới. **Unity tự cho nhân vật về idle rồi mới bắt đầu hành động mới.**
 
 ## Bảng lệnh trong commands
 
@@ -131,8 +143,18 @@ Lưu ý quan trọng: hành động "một lần" tự quay về idle khi diễn
 | play_music | title, artist, url, license | Phát một bài từ địa chỉ truyền phát |
 | stop_music | không                       | Dừng nhạc                           |
 | set_volume | level (0 đến 1)             | Chỉnh âm lượng nhạc                 |
+| follow     | enabled (true hoặc false)   | Bật, tắt chế độ đi theo liên tục    |
 
-Danh sách cảm xúc, hành động và lệnh được giữ trong một tệp contract.json dùng chung. Server đọc tệp đó để dựng lời nhắc cho LLM và để kiểm tra đầu ra, nên thêm một hành động mới chỉ là thêm một dòng ở một chỗ.
+**Chế độ đi theo (`follow`):**
+
+- Mặc định tắt. Server chỉ bật khi người dùng nói "đi theo", và tắt khi người dùng bảo dừng.
+- Khi bật, nhân vật đi theo và dừng cách người dùng khoảng 2 mét; người dùng đi xa ra thì đi tiếp. Khoảng cách do Unity tự giữ.
+- Khác với hành động `walk`: `walk` là đi lại gần một lần rồi dừng.
+- Nhận `idle`, `sit` hoặc một điệu nhảy thì Unity **tự tắt** chế độ đi theo. Server cũng tự ghi nhớ là đã tắt, không gửi thêm `follow: false`.
+- Vì vậy, `reply` bật `follow` **không kèm `action`**. Nếu lúc đó nhân vật đang ngồi hoặc đang nhảy, Unity tự cho nhân vật về idle rồi bắt đầu đi theo. (Gửi kèm `idle` thì chế độ đi theo sẽ bị tắt ngay.)
+- Đang đi theo vẫn có thể nhận `happy`, `laugh`, `sad`, `waving`: diễn một lần rồi đi theo tiếp.
+
+Danh sách hành động và lệnh được giữ trong một tệp contract.json dùng chung. Server đọc tệp đó để dựng lời nhắc cho LLM và để kiểm tra đầu ra, nên thêm một hành động mới chỉ là thêm một dòng ở một chỗ.
 
 ---
 
@@ -157,7 +179,7 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 - Địa chỉ kết nối: `ws://<địa chỉ máy chạy server>:8000/ws`. Cổng đổi được bằng biến `PORT` trong `.env`.
 - `ping`: server ghi nhận vào log, **chưa trả lời**.
 - Tin sai khuôn hoặc `type` lạ: server bỏ qua, ghi log, không ngắt kết nối.
-- Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang có nhạc).
+- Nối lại sau khi rớt mạng: hợp đồng chưa có trường nhận diện phiên, nên server tạm nhận diện theo **địa chỉ IP của máy nối vào**. Nối lại từ cùng địa chỉ trong vòng 5 phút thì giữ nguyên lịch sử trò chuyện và trạng thái nhân vật (đang ngồi, đang nhảy, đang đi theo, đang có nhạc).
 - `music_ended`: server ghi nhận đã hết nhạc. Nếu nhân vật đang nhảy, server gửi một `reply` bình thường với **`id` do server tự đặt** (`server-1`, `server-2`… đếm theo phiên), câu ngắn (ví dụ "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?"), `action: idle`, `commands: []`. Khuôn tin không đổi; chủ dự án chốt cách khác (câu hỏi số 3) thì sửa lại. Nhân vật không nhảy (ví dụ đang ngồi) thì không gửi gì.
 
 ## Ghi chú cho chủ dự án: thời tiết (Open-Meteo)
@@ -174,7 +196,7 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 
 - `play_music.url` là địa chỉ điện thoại tải được: bài tự có trên máy chủ có dạng `http://<địa chỉ mạng của máy>:8000/nhac/<tên file>.mp3` (không bao giờ là localhost); bài Jamendo là địa chỉ truyền phát của Jamendo.
 - `play_music.license` đọc từ dữ liệu từng bài: Jamendo ghi dạng `CC BY-NC-SA 3.0 (đường dẫn giấy phép)`; bài tự có ghi theo `nhac/danh_sach.yaml`, không có thì là "Không rõ giấy phép, chỉ dùng cá nhân". Unity nên hiện tên bài, tác giả (và giấy phép) ở màn hình đang phát để đúng yêu cầu ghi công Creative Commons.
-- Reply có `play_music` luôn kèm một điệu nhảy (`dance_graceful`, `dance_rumba`, `dance_passion`, `hiphop`) theo thể loại, ngẫu nhiên nếu không biết. Reply có `stop_music` kèm `action: idle` nếu nhân vật đang nhảy.
+- Reply có `play_music` luôn kèm một điệu nhảy (`dance_graceful`, `dance_rumba`, `dance_passion`, `hiphop`) theo thể loại, ngẫu nhiên nếu không biết. Kho nhạc không có đúng bài người dùng nêu thì nhân vật nói thật, `commands` rỗng, không bật bài khác thay thế. Reply có `stop_music` kèm `action: idle` nếu nhân vật đang nhảy.
 - Lệnh trong `commands` chỉ do công cụ của server tạo; câu trả lời của AI tự viết lệnh sẽ bị bỏ.
 - Unity cần gửi `{"type": "music_ended"}` khi bài phát hết, để nhân vật thôi nhảy.
 

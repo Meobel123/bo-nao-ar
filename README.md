@@ -1,6 +1,6 @@
 # Bộ não AI cho nhân vật đồng hành AR
 
-Server Python làm "bộ não" cho nhân vật AR: nhận câu người dùng nói từ ứng dụng Unity qua WebSocket, rồi trả về câu trả lời kèm một cảm xúc và một hành động. Đặc tả đầy đủ ở `docs/BAN_GIAO_VIEC.md`, tiến độ ở `NHAT_KY.md`.
+Server Python làm "bộ não" cho nhân vật AR: nhận câu người dùng nói từ ứng dụng Unity qua WebSocket, rồi trả về câu trả lời kèm hành động của nhân vật nếu cần. Đặc tả đầy đủ ở `docs/BAN_GIAO_VIEC_V3.pdf`, tiến độ ở `NHAT_KY.md`.
 
 ## Cấu trúc thư mục
 
@@ -180,7 +180,7 @@ Server đang chạy ở một cửa sổ, mở thêm một cửa sổ khác tron
 uv run python -m bo_nao.chat_cli
 ```
 
-Gõ câu rồi Enter. Mỗi câu trả lời in ra lời nhân vật, cảm xúc (`emotion`), hành động (`action`), các lệnh gửi cho Unity (`commands`), đường dẫn giọng đọc nếu có, và thời gian trả lời. Công cụ nối vào server qua WebSocket y như Unity, nên thấy đúng những gì Unity sẽ nhận. Hợp để chỉnh tính cách: sửa `config/persona.yaml`, khởi động lại server, hỏi lại.
+Gõ câu rồi Enter. Mỗi câu trả lời in ra lời nhân vật, hành động (`action`, hoặc "giữ nguyên"), các lệnh gửi cho Unity (`commands`), đường dẫn giọng đọc nếu có, và thời gian trả lời. Công cụ nối vào server qua WebSocket y như Unity, nên thấy đúng những gì Unity sẽ nhận. Hợp để chỉnh tính cách: sửa `config/persona.yaml`, khởi động lại server, hỏi lại.
 
 - Lệnh trong lúc trò chuyện: `/het-nhac` (báo nhạc đã hết, như Unity), `/ping`, `/thoat` (hoặc `Ctrl+C`).
 - Hỏi sẵn vài câu rồi thoát: `uv run python -m bo_nao.chat_cli --cau "Chào bạn" --cau "Kể chuyện cười đi"`.

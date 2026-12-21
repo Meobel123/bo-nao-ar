@@ -2,9 +2,9 @@
 
 Tài liệu mô tả toàn bộ phần server ("bộ não") của dự án: làm gì, làm thế nào, dùng công nghệ gì, kiểm thử ra sao và còn gì phải làm. Dùng để báo cáo và làm nội dung slide thuyết trình (dàn slide, lời nói, kịch bản demo và hỏi đáp ở mục 16). Từ viết tắt và thuật ngữ được giải thích ngay ở phần "Đọc trước" bên dưới.
 
-- Cập nhật: 19/12/2026 (bản 2: thêm phần thuật ngữ, ví dụ thật, kịch bản demo và hỏi đáp).
+- Cập nhật: 21/12/2026 (bản 3: theo bản giao việc V3, hợp đồng 0.4.0, sửa tìm nhạc).
 - Kho mã: `Meobel123/bo-nao-ar`, nhánh `main`.
-- Tài liệu gốc của dự án: bản giao việc `docs/BAN_GIAO_VIEC_V2.pdf`, hợp đồng giao tiếp `PROTOCOL.md` và `contract.json` (bản 0.3.0), nhật ký `NHAT_KY.md`.
+- Tài liệu gốc của dự án: bản giao việc `docs/BAN_GIAO_VIEC_V3.pdf`, hợp đồng giao tiếp `PROTOCOL.md` và `contract.json` (bản 0.4.0), nhật ký `NHAT_KY.md`.
 - Tên nhân vật: server đang tạm gọi là **"Mây"** (`config/persona.yaml`), bản thiết kế giao diện gọi là **"Yori"**. Hai bên cần chốt một tên.
 
 **Mục lục**
@@ -18,7 +18,7 @@ Tài liệu mô tả toàn bộ phần server ("bộ não") của dự án: làm
 | 4 | Hợp đồng giao tiếp với Unity, ví dụ tin thật |
 | 5 | Lõi hệ thống: cổng vào, bộ não, cổng kiểm tra 6 bước, hai mô hình, câu mẫu |
 | 6 | Trí nhớ ngắn hạn và dài hạn |
-| 7 | Công cụ: thời tiết, tra internet, nhạc, chỗ cắm nhà thông minh |
+| 7 | Công cụ: thời tiết, tra internet, nhạc, đi theo, chỗ cắm nhà thông minh |
 | 8 | Giọng nói: nghe, đọc, nói chen |
 | 9 | Xử lý lỗi |
 | 10 | Kiểm thử và số liệu đo |
@@ -46,10 +46,10 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **Gemini** | | họ mô hình AI của Google, gọi qua internet | nghĩ ra câu trả lời |
 | **Flash-Lite** | | dòng Gemini nhỏ, nhanh, rẻ nhất | đủ cho câu trả lời ngắn 1–3 câu |
 | **Prompt**, lời nhắc | | đoạn chữ gửi cho AI để hướng dẫn nó | |
-| **System prompt**, lời nhắc hệ thống | | lời nhắc cố định gửi kèm mỗi lần hỏi: AI là ai, nói thế nào, được làm gì | 5 phần: tính cách, danh sách cảm xúc và hành động, ngày giờ, ký ức, công cụ |
+| **System prompt**, lời nhắc hệ thống | | lời nhắc cố định gửi kèm mỗi lần hỏi: AI là ai, nói thế nào, được làm gì | 5 phần: tính cách, danh sách hành động, ngày giờ, ký ức, công cụ |
 | **Persona**, tính cách | | bản mô tả nhân vật: tên, xưng hô, giọng điệu, sở thích, quy tắc | `config/persona.yaml` |
 | **Token** | | đơn vị AI dùng để đếm chữ, khoảng 3–4 ký tự tiếng Việt một token. Nhà cung cấp tính tiền theo token | mỗi lượt vài nghìn token |
-| **Đầu ra có cấu trúc** (structured output) | | bắt AI trả lời đúng một khuôn định sẵn, thay vì viết tự do | luôn có `text`, `emotion`, `action` |
+| **Đầu ra có cấu trúc** (structured output) | | bắt AI trả lời đúng một khuôn định sẵn, thay vì viết tự do | luôn có `text`, thêm `action` khi cần |
 | **Schema** (khuôn) | | bản mô tả khuôn dữ liệu: có những trường nào, mỗi trường kiểu gì | |
 | **Gọi công cụ** (tool calling) | | AI không tự biết thời tiết; nó "xin" server chạy một hàm, server chạy xong đưa kết quả lại cho AI viết câu trả lời | xem thời tiết, tra internet, bật nhạc, quên |
 | **Mức suy nghĩ** (thinking level) | | mức AI được "nghĩ thầm" trước khi trả lời. Nghĩ nhiều thì chậm và tốn tiền hơn | đặt `minimal`, mức thấp nhất |
@@ -71,7 +71,7 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **URL** | Uniform Resource Locator | địa chỉ web | `voice_url` là địa chỉ file giọng |
 | **WebSocket** | | đường nối hai chiều **luôn mở**: hai bên gửi tin cho nhau bất cứ lúc nào, không phải hỏi lại từ đầu | đường nói chuyện chính giữa Unity và server |
 | `ws://…/ws` | | địa chỉ của một WebSocket (`ws` thay cho `http`) | `ws://<máy chủ>:8000/ws` |
-| **JSON** | JavaScript Object Notation | dạng chữ để gửi dữ liệu có tên trường, ví dụ `{"emotion": "happy"}` | mọi tin giữa Unity và server |
+| **JSON** | JavaScript Object Notation | dạng chữ để gửi dữ liệu có tên trường, ví dụ `{"action": "happy"}` | mọi tin giữa Unity và server |
 | **Hợp đồng giao tiếp** (protocol) | | bản quy định hai bên gửi tin gì, khuôn ra sao; không được tự ý đổi | `PROTOCOL.md`, `contract.json` |
 | **id** | identifier, mã nhận diện | mã riêng của mỗi câu nói, để biết câu trả lời thuộc câu hỏi nào | `t-001`, `server-1` |
 | **Địa chỉ IP** | Internet Protocol | "số nhà" của một máy trong mạng, ví dụ `192.168.1.5` | nhận lại phiên theo IP |
@@ -136,7 +136,7 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **FastAPI, uvicorn** | thư viện dựng server web (FastAPI) và chương trình chạy server đó (uvicorn) | cổng `/ws`, `/giong`, `/nhac` |
 | **pydantic** | thư viện kiểm tra dữ liệu đúng khuôn | kiểm từng tin JSON |
 | **httpx** | thư viện gọi các API trên mạng | gọi Gemini, Open-Meteo… |
-| **pytest** | công cụ chạy test tự động | 543 test |
+| **pytest** | công cụ chạy test tự động | 667 test |
 | **mutagen** | thư viện đọc thông tin trong file mp3 (tên bài, ca sĩ) | thư mục `nhac/` |
 | **Bất đồng bộ** (async) | cách viết code để làm nhiều việc cùng lúc: trong lúc chờ Gemini vẫn nhận được tin `interrupt` | toàn bộ server |
 | **Hàng chờ** (queue) | danh sách việc xếp lần lượt, làm xong việc trước mới tới việc sau | câu nói xếp hàng, trả lời theo thứ tự |
@@ -190,13 +190,13 @@ Ví dụ: "CC BY-NC-SA 3.0" nghĩa là được dùng nếu ghi tên tác giả,
 |---|---|
 | **Test tự động** | đoạn code tự kiểm tra code khác chạy đúng, chạy lại bằng một lệnh bất cứ lúc nào |
 | **AI giả** (mock) | bản AI "đóng thế" trả lời định sẵn, để test không tốn tiền, không cần mạng |
-| **Mốc**, nghiệm thu, **bản giao việc V2** | bản giao việc V2 là tài liệu yêu cầu của chủ dự án (bản thứ hai), chia công việc thành 9 mốc; nghiệm thu là kiểm tra một mốc đạt yêu cầu chưa |
+| **Mốc**, nghiệm thu, **bản giao việc V3** | bản giao việc V3 là tài liệu yêu cầu của chủ dự án (bản thứ ba), chia công việc thành 9 mốc; nghiệm thu là kiểm tra một mốc đạt yêu cầu chưa |
 
 ---
 
 ## 1. Tóm tắt
 
-**Bài toán.** Một nhân vật hoạt hình 3D đứng trong căn phòng thật qua camera điện thoại (thực tế tăng cường, AR). Người dùng nói chuyện với nhân vật bằng giọng nói hoặc gõ chữ. Nhân vật trả lời bằng giọng nói, có nét mặt, động tác, và làm được vài việc: xem thời tiết, tra cứu trên mạng, bật nhạc rồi nhảy theo, nhớ chuyện cũ về người dùng.
+**Bài toán.** Một nhân vật hoạt hình 3D đứng trong căn phòng thật qua camera điện thoại (thực tế tăng cường, AR). Người dùng nói chuyện với nhân vật bằng giọng nói hoặc gõ chữ. Nhân vật trả lời bằng giọng nói, có động tác, và làm được vài việc: xem thời tiết, tra cứu trên mạng, bật nhạc rồi nhảy theo, nhớ chuyện cũ về người dùng.
 
 **Chia việc.**
 - **Ứng dụng Unity trên Android** (chủ dự án làm): camera, đặt nhân vật lên mặt sàn, dựng hình, chạy animation, thu âm, phát giọng và nhạc, giao diện.
@@ -208,9 +208,9 @@ Ví dụ: "CC BY-NC-SA 3.0" nghĩa là được dùng nếu ghi tên tác giả,
 | Hạng mục | Kết quả |
 |---|---|
 | Ghép với Unity | **Đã nối thông** với ứng dụng Unity của chủ dự án (19/12/2026) |
-| Lộ trình 9 mốc của bản giao việc V2 | 7 mốc có code xong; mốc 2 chờ chủ dự án duyệt mô hình; mốc 8 (nhà thông minh) tạm hoãn |
-| Mã nguồn | khoảng 5.200 dòng Python trong `bo_nao/`, 4.700 dòng test |
-| Kiểm thử tự động | **543 test, qua hết**, chạy bằng một lệnh trong khoảng 18 giây, không tốn tiền API |
+| Lộ trình 9 mốc của bản giao việc | 7 mốc có code xong; mốc 2 chờ chủ dự án duyệt mô hình; mốc 8 (nhà thông minh) tạm hoãn |
+| Mã nguồn | khoảng 5.500 dòng Python trong `bo_nao/`, 5.000 dòng test |
+| Kiểm thử tự động | **667 test, qua hết**, chạy bằng một lệnh trong khoảng 16 giây, không tốn tiền API |
 | Hệ máy chạy được | Windows có card NVIDIA (máy chạy chính) và Mac chip Apple |
 | Tốc độ (đo trên trang thử) | nghe giọng 0,6 đến 1,3 giây; đọc giọng 0,5 đến 1,7 giây; cả lượt nói 3,6 đến 13,3 giây tùy độ nhanh của Gemini |
 | Quyền riêng tư | nghe và đọc giọng chạy ngay trên máy chủ, giọng người dùng không gửi ra internet |
@@ -218,7 +218,7 @@ Ví dụ: "CC BY-NC-SA 3.0" nghĩa là được dùng nếu ghi tên tác giả,
 
 **Sáu điểm nổi bật nên nhấn khi showcase:**
 
-1. **Nhân vật biết nghe, nói, có cảm xúc và động tác:** mỗi câu trả lời gồm câu nói, giọng đọc, nét mặt (6 loại) và động tác (9 loại).
+1. **Nhân vật biết nghe, nói và diễn:** mỗi câu trả lời gồm câu nói, giọng đọc, và một trong 11 động tác khi có lý do (vẫy tay, cười, ngồi, nhảy…); biết đi theo người dùng khi được bảo.
 2. **Làm được việc thật:** xem thời tiết từ số liệu thật, tra tin trên internet, bật nhạc rồi tự nhảy theo thể loại.
 3. **Có trí nhớ:** nhớ trong cuộc trò chuyện, nhớ cả sang ngày khác, và quên thật khi người dùng yêu cầu.
 4. **An toàn:** không tin mù quáng câu trả lời của AI (cổng kiểm tra 6 bước); nội dung từ internet không ra lệnh được cho nhân vật.
@@ -271,8 +271,8 @@ Unity                               Server
   │                                   │  gọi Open-Meteo, hỏi Gemini lần 2
   │                                   │  cổng kiểm tra 6 bước
   │                                   │  VieNeu đọc câu thành file wav
-  │ ◄──────── reply {text, emotion,   │
-  │            action, commands,      │
+  │ ◄──────── reply {text, action,    │
+  │            commands,              │
   │            voice_url} ─────────── │
   │ GET voice_url ──────────────────► │  tải file giọng, phát, cho nhân vật diễn
 ```
@@ -281,7 +281,7 @@ Lượt gõ chữ đi y như vậy, chỉ bỏ phần âm thanh và `transcript`
 
 ### 2.3 Nguyên tắc thiết kế
 
-1. **Hợp đồng là luật.** Mọi tin gửi xuống Unity đều dựng bằng khuôn trong `bo_nao/contract.py`, đọc danh sách cảm xúc, hành động, lệnh, mã lỗi từ `contract.json`. Server không thể gửi một giá trị lạ.
+1. **Hợp đồng là luật.** Mọi tin gửi xuống Unity đều dựng bằng khuôn trong `bo_nao/contract.py`, đọc danh sách hành động, lệnh, mã lỗi từ `contract.json`. Server không thể gửi một giá trị lạ.
 2. **Không tin đầu ra của AI.** Mọi câu trả lời của Gemini đều qua cổng kiểm tra 6 bước rồi mới tới Unity.
 3. **Không để nhân vật im lặng.** Lỗi gì cũng có câu nói kèm theo; hết 15 giây chưa xong thì gửi lỗi `llm_timeout` có câu xin lỗi.
 4. **Lệnh chỉ đến từ công cụ.** Lệnh phát nhạc, tắt nhạc, chỉnh âm lượng do code tạo, không do AI tự viết.
@@ -315,7 +315,7 @@ Lượt gõ chữ đi y như vậy, chỉ bỏ phần âm thanh và `transcript`
 
 ---
 
-## 4. Hợp đồng giao tiếp với Unity (bản 0.3.0)
+## 4. Hợp đồng giao tiếp với Unity (bản 0.4.0)
 
 Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở `contract.json`, file dùng chung của hai bên. Mỗi lần đổi hợp đồng thì tăng số phiên bản và báo bên kia.
 
@@ -336,14 +336,14 @@ Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở 
 |---|---|
 | `status {id, state}` | đang làm gì: `thinking`, `checking_weather`, `searching`, `controlling_device` |
 | `transcript {id, text}` | chữ server nghe được; rỗng là không nghe rõ |
-| `reply {id, text, emotion, action, commands, voice_url?}` | câu trả lời: chữ, nét mặt, động tác, lệnh phụ, file giọng đọc |
+| `reply {id, text, action?, commands, voice_url?}` | câu trả lời: chữ, động tác (bỏ trống là giữ nguyên), lệnh phụ, file giọng đọc |
 | `error {id, code, text}` | lỗi, luôn kèm câu nhân vật đọc được |
 
 ### 4.3 Danh sách giá trị
 
-- **Cảm xúc (6):** neutral, happy, sad, angry, surprised, shy.
-- **Hành động (9):** idle; think, laugh, sad (diễn một lần); sit (giữ nguyên); dance_graceful, dance_rumba, dance_passion, hiphop (lặp). Hành động giữ nguyên và lặp kéo dài tới khi server gửi `idle`.
-- **Lệnh (3):** `play_music` (title, artist, url, license), `stop_music`, `set_volume` (level 0 đến 1).
+- **Hành động (11, server gửi):** idle (đứng yên); walk, laugh, happy, sad, waving (diễn một lần); sit (giữ nguyên); dance_graceful, dance_rumba, dance_passion, hiphop (lặp). Động tác `think` do Unity tự làm khi nhận `status`, server không gửi.
+- **Không có `action` nghĩa là giữ nguyên** việc đang làm. `idle` chỉ gửi khi cần đứng dậy, dừng nhảy hoặc dừng đi bộ. Các động tác không cắt ngang nhau: đang ngồi hay đang nhảy thì không chen vẫy tay, cười vào.
+- **Lệnh (4):** `play_music` (title, artist, url, license), `stop_music`, `set_volume` (level 0 đến 1), `follow` (enabled: bật, tắt đi theo).
 - **Mã lỗi (4):** `llm_timeout` (quá 15 giây), `rate_limited` (hết hạn mức), `offline` (máy chủ mất mạng), `bad_output` (AI trả sai khuôn hai lần).
 
 ### 4.4 Quy tắc thời gian và giới hạn
@@ -360,6 +360,7 @@ Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở 
 | bản đầu | 13/12/2026 | phần chữ theo bản giao việc đầu |
 | 0.2.0 | 13/12/2026 | thêm mã lỗi `bad_output` |
 | 0.3.0 | 14/12/2026 | thêm giọng nói theo V2: `audio_start`, `audio_end`, `transcript`, `voice_url` |
+| 0.4.0 | 21/12/2026 | theo V3: bỏ `emotion`; `action` thành tùy chọn; thêm `walk`, `happy`, `waving`; thêm lệnh `follow`; đổi bảng điệu nhảy |
 
 ### 4.6 Ví dụ thật: các tin của một lượt hỏi thời tiết bằng giọng nói
 
@@ -372,7 +373,7 @@ Server → {"type": "transcript", "id": "t-002", "text": "Hôm nay trời thế 
 Server → {"type": "status", "id": "t-002", "state": "checking_weather"}
 Server → {"type": "reply", "id": "t-002",
           "text": "Hôm nay trời nắng nhẹ, khoảng 31 độ C nha.",
-          "emotion": "happy", "action": "idle", "commands": [],
+          "commands": [],
           "voice_url": "http://192.168.1.5:8000/giong/3f2a9c0d….wav"}
 ```
 
@@ -381,7 +382,7 @@ Lượt bật nhạc thì `reply` có thêm lệnh và điệu nhảy:
 ```
 {"type": "reply", "id": "t-003",
  "text": "Được rồi, mình bật bài này cho bạn nhé!",
- "emotion": "happy", "action": "dance_graceful",
+ "action": "dance_graceful",
  "commands": [{"cmd": "play_music", "title": "Tên bài", "artist": "Tên nghệ sĩ",
                "url": "https://…", "license": "CC BY"}]}
 ```
@@ -395,7 +396,7 @@ Lượt bật nhạc thì `reply` có thêm lệnh và điệu nhảy:
 **Làm gì.** Nhận tin từ Unity, chia việc, gửi trả lời; phục vụ file giọng và file nhạc qua HTTP.
 
 **Cách làm.**
-- Mỗi kết nối có một **phiên** gồm: bộ nhớ ngắn hạn, trạng thái nhân vật (đang đứng, ngồi hay nhảy; nhạc gì, âm lượng bao nhiêu) và một **hàng chờ lượt**.
+- Mỗi kết nối có một **phiên** gồm: bộ nhớ ngắn hạn, trạng thái nhân vật (đang đứng, ngồi, nhảy hay đi theo; nhạc gì, âm lượng bao nhiêu) và một **hàng chờ lượt**.
 - **Hàng chờ:** vòng nhận tin chỉ xếp việc vào hàng; một "người làm" chạy lần lượt từng câu, câu trước trả lời xong mới tới câu sau. Nhờ tách ra như vậy, server vẫn đọc được tin `interrupt` trong lúc đang xử lý một câu.
 - **Nối lại:** khi mất kết nối, phiên được giữ 300 giây. Máy cùng địa chỉ IP nối lại trong thời gian đó thì dùng lại phiên cũ. Hợp đồng chưa có mã phiên riêng nên tạm nhận theo IP; đã hỏi chủ dự án có thêm `session_id` không.
 - **Tin sai khuôn** (không phải JSON, loại tin lạ, thiếu trường): bỏ qua, ghi log, **không ngắt kết nối**.
@@ -407,7 +408,7 @@ Lượt bật nhạc thì `reply` có thêm lệnh và điệu nhảy:
 **Lời nhắc hệ thống** (đoạn hướng dẫn gửi kèm mỗi lần hỏi AI) ghép theo đúng thứ tự 5 phần của bản giao việc:
 
 1. **Tính cách** từ `config/persona.yaml`: tên, cách xưng hô, giọng điệu, sở thích, 9 quy tắc và 10 câu ví dụ.
-2. **Cảm xúc và hành động hợp lệ** từ `contract.json`.
+2. **Hành động hợp lệ** từ `contract.json`.
 3. **Ngày giờ hiện tại** theo múi giờ Việt Nam.
 4. **Ký ức liên quan** về người dùng (mục 6.2).
 5. **Công cụ được gọi** và quy tắc dùng.
@@ -417,10 +418,10 @@ Sau cùng là tóm tắt phần đầu cuộc trò chuyện, nếu cuộc trò c
 **Các bước của một lượt.**
 1. Chỉ đưa cho AI những công cụ dính tới câu này, dựa vào từ khóa (ví dụ câu chào thì không đưa công cụ thời tiết). Mô hình nhỏ hay gọi công cụ thừa, nên lọc trước giúp nhanh và đúng hơn.
 2. **Lấy sẵn dữ liệu:** câu có vẻ hỏi thời tiết thì server lấy thời tiết ngay trong lúc chờ AI quyết định.
-3. Hỏi Gemini với **đầu ra có cấu trúc**: buộc AI trả đúng một đối tượng JSON gồm `text`, `emotion`, `action`.
+3. Hỏi Gemini với **đầu ra có cấu trúc**: buộc AI trả đúng một đối tượng JSON gồm `text`, và `action` khi cần.
 4. AI muốn gọi công cụ thì server gửi `status` tương ứng, chạy công cụ, đưa kết quả lại cho AI rồi hỏi tiếp. Tối đa 3 vòng công cụ mỗi lượt; sau 6 giây thì không cho gọi thêm.
 5. Đầu ra đi qua **cổng kiểm tra 6 bước** (mục 5.3). JSON hỏng thì hỏi lại một lần, kèm thông báo lỗi cho AI; hỏng lần hai thì báo `bad_output`.
-6. Gắn lệnh do công cụ tạo vào câu trả lời; lệnh AI tự viết bị bỏ.
+6. Gắn lệnh do công cụ tạo vào câu trả lời; lệnh AI tự viết bị bỏ. Người dùng bảo thẳng "đi theo mình" mà AI chỉ nói suông, không gọi công cụ, thì server tự thêm lệnh.
 7. Lưu lượt vào bộ nhớ ngắn hạn, cập nhật trạng thái nhân vật, ghi nhật ký.
 
 ### 5.3 Cổng kiểm tra 6 bước (`gate.py`)
@@ -430,11 +431,11 @@ Mọi đầu ra của AI đều đi qua đây trước khi tới Unity:
 | Bước | Việc | Gặp lỗi thì |
 |---|---|---|
 | 1 | Đọc đầu ra thành JSON | hỏng: hỏi lại AI |
-| 2 | Kiểm tra đủ trường `text`, `emotion`, `action`, đúng kiểu | thiếu `text`: hỏi lại |
-| 3 | Cảm xúc, hành động ngoài danh sách | đổi thành `neutral`, `idle`, ghi cảnh báo |
+| 2 | Kiểm tra có `text`; `action` (nếu có) và lệnh đúng kiểu | thiếu `text`: hỏi lại |
+| 3 | Hành động ngoài danh sách | bỏ trường `action`, ghi cảnh báo |
 | 4 | Làm sạch chữ: bỏ emoji, ký hiệu định dạng, địa chỉ web; đổi "31°C" thành "31 độ C", "60%" thành "60 phần trăm"; cắt ở cuối câu nếu quá dài | rỗng: hỏi lại |
 | 5 | Kiểm từng lệnh: có trong bảng lệnh, đủ trường, giá trị trong khoảng | bỏ lệnh sai |
-| 6 | Quy tắc nghiệp vụ: chỉ nhảy khi có nhạc hoặc được yêu cầu; đang ngồi hay đang nhảy thì quyết định có gửi `idle` hay không theo trạng thái đã nhớ | sửa hành động |
+| 6 | Quy tắc nghiệp vụ: chỉ nhảy khi có nhạc hoặc được yêu cầu; chỉ gửi `idle` khi thật sự cần; đang ngồi hay đang nhảy thì không chen động tác khác | bỏ hoặc sửa hành động |
 
 Mỗi lần sửa đều được ghi vào nhật ký lượt (`fixes`), để biết AI hay sai chỗ nào.
 
@@ -442,7 +443,7 @@ Mỗi lần sửa đều được ghi vào nhật ký lượt (`fixes`), để b
 
 ```
 {"text": "**Hôm nay** trời 31°C, độ ẩm 60% 😊 xem thêm https://open-meteo.com nha",
- "emotion": "excited", "action": "dance_graceful",
+ "action": "jump",
  "commands": [{"cmd": "play_music", "title": "x"}]}
 ```
 
@@ -450,14 +451,13 @@ Cổng sửa thành:
 
 ```
 {"text": "Hôm nay trời 31 độ C, độ ẩm 60 phần trăm xem thêm nha",
- "emotion": "neutral", "action": "idle", "commands": []}
+ "commands": []}
 ```
 
-và ghi lại 4 việc đã sửa:
-- cảm xúc lạ "excited" đổi thành neutral;
+và ghi lại 3 việc đã sửa:
+- bỏ hành động lạ "jump" (nhân vật giữ nguyên việc đang làm);
 - làm sạch chữ (70 còn 53 ký tự): bỏ dấu in đậm, emoji, địa chỉ web; đổi "31°C" và "60%" thành chữ đọc được;
-- bỏ lệnh phát nhạc thiếu trường;
-- không có nhạc mà người dùng không bảo nhảy, nên đổi điệu nhảy thành idle.
+- bỏ lệnh phát nhạc thiếu trường.
 
 
 ### 5.4 Gọi AI qua lớp `LLMClient`, hai mô hình cứu nhau (`llm.py`)
@@ -546,18 +546,31 @@ Server tự tìm công cụ trong `bo_nao/tools/` (`registry.py`). Mỗi công c
   - tìm trong thư mục `nhac/` trước (file mp3 tự có, thông tin ở `nhac/danh_sach.yaml` hoặc thẻ trong file);
   - không thấy thì tìm trên Jamendo;
   - hiểu từ tâm trạng tiếng Việt ("nhẹ nhàng", "sôi động", "buồn"…) và đổi sang thẻ tiếng Anh của Jamendo.
-- **Điệu nhảy theo thể loại:** hip hop, rap → `hiphop`; latin, salsa → `dance_rumba`; rock, EDM → `dance_passion`; cổ điển, ballad, jazz → `dance_graceful`; không biết thì chọn ngẫu nhiên.
+- **Đúng bài mới bật:** người dùng nêu tên bài hoặc nghệ sĩ thì server so tên bài và nghệ sĩ của từng kết quả với yêu cầu. Không bài nào khớp thì nhân vật nói thật là không tìm thấy, không bật bài khác thay thế.
+- **Điệu nhảy theo thể loại (bảng của V3):** pop, ballad → `dance_graceful`; country, Hawaii, Latin, R&B, jazz → `dance_rumba`; điện tử, rock → `dance_passion`; hiphop, rap, boombap, trap → `hiphop`; không biết thì chọn ngẫu nhiên. Bài có nhiều thể loại thì "pop" xét sau cùng.
 - **Giấy phép:** trường `license` đọc từ dữ liệu từng bài, ví dụ "CC BY-NC-SA 3.0", không mặc định cả kho là dùng tự do.
 - **Hết bài:** Unity gửi `music_ended`; nếu nhân vật đang nhảy, server tự gửi một `reply` với `id` dạng `server-1` kèm `action: idle` và câu "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?".
-- **Kho không trả về bài nào** thì nhân vật nói thật, không bịa tên bài. (Kho trả về bài sai thì hiện chưa nhận ra, xem giới hạn bên dưới.)
 
-**Giới hạn hiện tại (kiểm tra ngày 19/12/2026):**
-- Jamendo chỉ có nhạc của nghệ sĩ độc lập, **không có bài của ca sĩ thuộc hãng đĩa**. Tìm "Sơn Tùng M-TP", "Ed Sheeran" đều ra 0 bài.
-- Server đang lấy **kết quả đầu tiên** Jamendo trả về mà không so lại với yêu cầu. Ví dụ "Lạc trôi của Sơn Tùng M-TP" ra bài "Noi Vuc Noi Troi" của Tembelek, và nhân vật đọc tên bài sai đó như đã tìm đúng.
-- Bài có trong thư mục `nhac/` thì bật đúng, ví dụ "Better Now của Post Malone".
-- Hướng sửa: tách tên bài và nghệ sĩ, so kết quả với yêu cầu, không khớp thì nói thật (xem mục 15).
+**Kết quả thử thật với Jamendo (21/12/2026):**
 
-### 7.4 Chỗ cắm sẵn cho nhà thông minh (mốc 8, tạm hoãn)
+| Yêu cầu | Trước khi sửa | Sau khi sửa |
+|---|---|---|
+| Lạc trôi của Sơn Tùng M-TP | bật "Noi Vuc Noi Troi" của Tembelek | nói thật là không tìm thấy |
+| Shape of You của Ed Sheeran | bật "The Shape Of Hope" của Music-Panda | nói thật là không tìm thấy |
+| Hello của Adele | bật "hello" của roughcopies | nói thật là không tìm thấy |
+| Better Now của Post Malone (có trong `nhac/`) | đúng bài | đúng bài |
+| What Is Love của Melanie Ungar (có trên Jamendo) | chưa thử | đúng bài |
+
+**Giới hạn:** Jamendo chỉ có nhạc của nghệ sĩ độc lập, **không có bài của ca sĩ thuộc hãng đĩa**. Muốn nghe những bài đó thì phải có file trong thư mục `nhac/`.
+
+### 7.4 Đi theo người dùng (`tools/follow.py`)
+
+- Người dùng nói "đi theo mình" thì server gửi lệnh `follow` bật; nói "dừng lại", "đừng đi theo nữa" thì gửi lệnh tắt. Unity lo phần đi và giữ khoảng cách khoảng 2 mét.
+- Nhân vật ngồi, nhảy hoặc về `idle` thì chế độ đi theo tự tắt (chủ dự án chốt 21/12/2026).
+- Khác với động tác `walk` ("lại gần đây"): đi lại gần một lần rồi dừng.
+- **Bài học từ thử thật:** Gemini có lúc chỉ nói "mình đi cùng bạn đây" mà không gọi công cụ, nên nhân vật sẽ đứng yên. Vì vậy câu bảo thẳng được code nhận ra và tự thêm lệnh.
+
+### 7.5 Chỗ cắm sẵn cho nhà thông minh (mốc 8, tạm hoãn)
 
 Muốn điều khiển đèn, quạt qua Home Assistant chỉ cần thêm một file công cụ `control_device`. Trạng thái `controlling_device` đã có trong hợp đồng, công cụ tự bị khóa sau khi tra internet, không phải sửa lõi. Tên biến `HA_URL`, `HA_TOKEN` đã có trong `.env.example`. Yêu cầu an toàn khi làm: kiểm tra giá trị trước khi gửi, nhiều thiết bị khớp thì hỏi lại, không đưa bếp, máy sưởi, khóa, cổng vào danh sách.
 
@@ -626,19 +639,20 @@ Mỗi `error` đều có câu tiếng Việt cho nhân vật đọc, ví dụ "M
 
 ## 10. Kiểm thử và chất lượng
 
-### 10.1 Kiểm thử tự động: 543 test
+### 10.1 Kiểm thử tự động: 667 test
 
-Chạy bằng `uv run pytest`, khoảng 18 giây. Test dùng **AI giả** và **công cụ giả** (trả kết quả định sẵn), nên không tốn tiền, không cần mạng và lần nào cũng cho cùng kết quả.
+Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **công cụ giả** (trả kết quả định sẵn), nên không tốn tiền, không cần mạng và lần nào cũng cho cùng kết quả.
 
 | Nhóm | Số test | Kiểm gì |
 |---|---|---|
 | Thời tiết | 84 | tìm địa điểm, mã WMO, viết số thành chữ, lưu tạm, thử lại, câu mẫu |
-| Nhạc | 48 | tìm bài trên máy và Jamendo, tâm trạng, điệu nhảy, giấy phép, lệnh |
+| Nhạc | 92 | tìm bài trên máy và Jamendo, không bật nhầm bài, tâm trạng, điệu nhảy, giấy phép, lệnh |
 | Giọng nói | 39 + 19 + 19 + 10 | đọc wav và PCM, im lặng, câu bịa, chọn bộ nghe, giọng qua WebSocket, bản nén |
 | Tra internet | 38 | rút gọn kết quả, chặn tên miền, đếm hạn mức, khóa lệnh |
-| Cổng kiểm tra | 38 | hơn 5 kiểu đầu ra xấu, làm sạch chữ, quy tắc nhảy và ngồi |
+| Cổng kiểm tra | 79 | hơn 5 kiểu đầu ra xấu, làm sạch chữ, động tác không cắt ngang nhau |
+| Đi theo | 35 | bật, tắt, câu bảo thẳng, không nhầm câu kể chuyện, khóa sau khi tra cứu |
 | WebSocket | 37 | đúng thứ tự tin, luật 1 giây và 15 giây, tin sai khuôn, nối lại |
-| Hợp đồng | 37 | không giá trị lạ nào lọt ra ngoài `contract.json` |
+| Hợp đồng | 41 | không giá trị lạ nào lọt ra ngoài `contract.json` |
 | Ký ức dài hạn | 36 | ghi, lọc, quên một chuyện, quên hết, câu phủ định |
 | Luồng công cụ | 32 | vòng gọi công cụ, giới hạn vòng, khóa sau khi tra cứu |
 | Câu mẫu | 23 | dùng câu mẫu đúng lúc, kịp có giọng đọc |
@@ -690,7 +704,7 @@ Chạy bằng `uv run pytest`, khoảng 18 giây. Test dùng **AI giả** và **
 | Công cụ | Lệnh | Dùng để |
 |---|---|---|
 | Trang thử trên trình duyệt | mở `http://<máy chủ>:8000` | gõ chữ, nói bằng micro máy tính, nghe giọng, bấm hết bài, nói chen, gửi tin sai khuôn để thử; đo độ trễ từ lúc bấm Dừng tới lúc nghe tiếng |
-| Trò chuyện bằng dòng lệnh | `uv run python -m bo_nao.chat_cli` | nối vào server y như Unity, xem `text`, `emotion`, `action`, `commands`, `voice_url`; dùng để chỉnh tính cách mà không cần điện thoại |
+| Trò chuyện bằng dòng lệnh | `uv run python -m bo_nao.chat_cli` | nối vào server y như Unity, xem `text`, `action`, `commands`, `voice_url`; dùng để chỉnh tính cách mà không cần điện thoại |
 | Bộ 20 câu thử | `uv run python -m bo_nao.cau_thu` | đo chất lượng và so mô hình |
 | Xem ký ức | `uv run python -m bo_nao.ky_uc` | xem nhân vật đang nhớ gì |
 | Tải mô hình giọng | `uv run python -m bo_nao.giong tai` | tải whisper và VieNeu một lần |
@@ -706,10 +720,10 @@ Chạy bằng `uv run pytest`, khoảng 18 giây. Test dùng **AI giả** và **
 | Thư mục, file | Nội dung | Lên GitHub |
 |---|---|---|
 | `bo_nao/` | mã nguồn server | có |
-| `bo_nao/tools/` | công cụ: thời tiết, tra cứu, nhạc, quên | có |
+| `bo_nao/tools/` | công cụ: thời tiết, tra cứu, nhạc, đi theo, quên | có |
 | `config/` | `settings.yaml` (cài đặt chung), `persona.yaml` (tính cách), `location.yaml` (nơi mặc định) | có |
 | `contract.json`, `PROTOCOL.md` | hợp đồng với Unity | có |
-| `tests/` | 543 test và bộ 20 câu thử | có |
+| `tests/` | 667 test và bộ 20 câu thử | có |
 | `web/` | trang thử | có |
 | `docs/` | bản giao việc, báo cáo, tài liệu này | có |
 | `.env` | khóa API (bí mật) | **không** |
@@ -797,6 +811,7 @@ Thiết kế nằm trong file Figma "App Vợ ảo" của nhóm, theo ngôn ng�
 | 15/12/2026 | Công cụ so mô hình, mô hình dự phòng, `chat_cli`, xử lý `interrupt`, README từng thư mục, báo cáo tiến độ gửi chủ dự án; chạy trên Windows: nghe bằng card NVIDIA, giọng bản nén; hỏi song song hai mô hình; câu trả lời theo mẫu cho thời tiết và nhạc; lọc câu whisper tự bịa |
 | 16/12/2026 | Lọc tiếng người trước khi nghe; thử 12 lượt trên Windows; cập nhật báo cáo; hướng dẫn nối từ xa qua Tailscale; thiết kế 21 màn mobile trong Figma |
 | 19/12/2026 | Nối thông với Unity của chủ dự án |
+| 21/12/2026 | Nhận bản giao việc V3: hợp đồng 0.4.0, bỏ cảm xúc, thêm động tác và lệnh đi theo; sửa tìm nhạc để không bật nhầm bài |
 
 **Cách làm việc:** làm từng giai đoạn, mỗi tính năng đều có test; chạy toàn bộ test trước khi xong; mọi quyết định và kết quả thử ghi trong `NHAT_KY.md`; đổi hợp đồng thì hỏi trước, ghi vào `PROTOCOL.md` và báo chủ dự án.
 
@@ -812,14 +827,14 @@ Thiết kế nằm trong file Figma "App Vợ ảo" của nhóm, theo ngôn ng�
 5. **Server chưa có mật khẩu,** chỉ dùng được trong mạng riêng.
 6. **Một bộ ký ức chung** cho mọi người dùng.
 7. **Chưa đo độ trễ trên điện thoại thật** (từ lúc thả nút tới lúc nghe tiếng đầu tiên).
-8. **Tìm nhạc chưa khớp đúng bài:** Jamendo không có nhạc của hãng đĩa, và server bật kết quả đầu tiên dù không đúng bài được yêu cầu (mục 7.3).
+8. **Không có nhạc của hãng đĩa:** Jamendo chỉ có nhạc độc lập, bài nổi tiếng phải có file trong `nhac/` (mục 7.3).
+9. **Bản hợp đồng 0.4.0 chưa thử với app Unity,** mới thử trên máy với Gemini thật.
 
 **Hướng phát triển đề xuất:**
 
 | Việc | Lợi ích | Cần |
 |---|---|---|
 | Thêm nhà cung cấp AI thứ hai (Qwen, Gemma qua OpenRouter, Groq hoặc chạy trên máy) | không phụ thuộc một nhà cung cấp | một lớp `LLMClient` mới, khóa API mới |
-| Sửa tìm nhạc: tách tên bài và nghệ sĩ, so kết quả, không khớp thì nói thật | không bật nhầm bài | chỉ sửa server, không đổi hợp đồng |
 | Xác nhận trước khi xoá hết trí nhớ | khớp thiết kế màn 18 và 21, tránh xoá nhầm | thêm lệnh `confirm_forget_all` và tin `forget_all` vào hợp đồng |
 | Mã phiên `session_id`, trả lời `ping` bằng `pong` | nối lại chính xác, Unity biết server còn sống | đổi hợp đồng |
 | Mật khẩu hoặc mã truy cập cho server | đưa lên mạng an toàn | đổi hợp đồng |
@@ -842,7 +857,7 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 
 **Slide 2. Bài toán** (1 phút) · mục 1
 - Màn hình: 3 ý: nhân vật trong phòng thật; trò chuyện bằng giọng nói; làm việc giúp người dùng.
-- Nói: "Nhân vật 3D thì đẹp, nhưng muốn nó giống một người bạn thì nó phải nghe được, nói được, có cảm xúc, nhớ mình là ai. Đó là việc của bộ não."
+- Nói: "Nhân vật 3D thì đẹp, nhưng muốn nó giống một người bạn thì nó phải nghe được, nói được, biết diễn, nhớ mình là ai. Đó là việc của bộ não."
 
 **Slide 3. Chia việc** (1 phút) · mục 1, 2.1
 - Màn hình: hai khối "Ứng dụng Unity" và "Server bộ não" nối bằng một mũi tên WebSocket.
@@ -857,8 +872,8 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 - Nói: "Trong 1 giây điện thoại đã biết nhân vật đang nghĩ, để nhân vật làm động tác suy nghĩ chứ không đứng im. Nghe mất dưới 1 giây, đọc giọng khoảng 1,5 giây; phần lâu nhất là chờ Gemini."
 
 **Slide 6. Hợp đồng giao tiếp** (1 phút) · mục 4
-- Màn hình: một tin `reply` mẫu; 6 cảm xúc, 9 động tác, 3 lệnh.
-- Nói: "Mỗi câu trả lời không chỉ là chữ, mà còn có nét mặt, động tác và lệnh. Server không bao giờ gửi một giá trị ngoài danh sách này."
+- Màn hình: một tin `reply` mẫu; 11 động tác, 4 lệnh.
+- Nói: "Mỗi câu trả lời không chỉ là chữ, mà còn có động tác và lệnh. Server không bao giờ gửi một giá trị ngoài danh sách này."
 
 **Slide 7. Công nghệ** (1 phút) · mục 3
 - Màn hình: logo hoặc tên các công nghệ, chia theo nhóm: AI, giọng nói, server, dữ liệu.
@@ -870,14 +885,14 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 
 **Slide 9. Không tin AI mù quáng** (1,5 phút) · mục 5.3
 - Màn hình: ví dụ "trước và sau" khi qua cổng kiểm tra (mục 5.3).
-- Nói: "AI đôi khi trả về emoji, ký hiệu, cảm xúc không có trong danh sách, hay tự bịa lệnh. Mọi câu trả lời đều đi qua 6 bước kiểm tra. Lệnh như bật nhạc chỉ do code tạo, không bao giờ do AI tự viết."
+- Nói: "AI đôi khi trả về emoji, ký hiệu, động tác không có trong danh sách, hay tự bịa lệnh. Mọi câu trả lời đều đi qua 6 bước kiểm tra. Lệnh như bật nhạc chỉ do code tạo, không bao giờ do AI tự viết."
 
 **Slide 10. Nhanh và bền** (1 phút) · mục 5.4, 5.5, 9
 - Màn hình: 3 ý: hai mô hình cứu nhau; câu mẫu khi sắp hết giờ; lỗi gì cũng có câu nói.
 - Nói: "Gemini hay quá tải vào buổi tối. Sau 3 giây mà mô hình chính chưa trả lời, server hỏi thêm mô hình thứ hai, ai xong trước thì dùng. Lần thử trên Windows, 6 trong 9 lượt nhờ cách này mới kịp."
 
 **Slide 11. Công cụ** (1,5 phút) · mục 7
-- Màn hình: 3 ô: thời tiết, tra cứu, nhạc; mỗi ô một câu ví dụ.
+- Màn hình: 4 ô: thời tiết, tra cứu, nhạc, đi theo; mỗi ô một câu ví dụ.
 - Nói: nhấn vào an toàn: "Lượt nào đã đọc nội dung từ internet thì code khóa hết mọi lệnh điều khiển, để một trang web lạ không thể ra lệnh cho nhân vật."
 
 **Slide 12. Giọng nói** (1,5 phút) · mục 8
@@ -889,8 +904,8 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 - Nói: "Nhân vật nhớ những điều quan trọng sang ngày hôm sau, và khi người dùng bảo quên thì xóa thật trong dữ liệu chứ không chỉ giả vờ."
 
 **Slide 14. Kiểm thử và số liệu** (1 phút) · mục 10
-- Màn hình: số 543 thật to; bảng so hai mô hình; bảng thời gian.
-- Nói: "543 test tự động chạy trong 18 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
+- Màn hình: số 667 thật to; bảng so hai mô hình; bảng thời gian.
+- Nói: "667 test tự động chạy trong khoảng 16 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
 
 **Slide 15. Giao diện và ghép Unity** (1 phút) · mục 12.3, 13
 - Màn hình: 4–6 màn Figma tiêu biểu (05, 07, 08, 11, 14, 15); ảnh hoặc video app thật.
@@ -898,7 +913,7 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 
 **Slide 16. Hạn chế và hướng phát triển** (1 phút) · mục 15
 - Màn hình: 3 hạn chế, 3 việc tiếp theo.
-- Nói: thẳng thắn: "Gemini chậm buổi tối; tìm nhạc chưa khớp đúng bài; chưa đo độ trễ trên điện thoại. Bước tiếp theo là thêm nhà cung cấp AI thứ hai, sửa tìm nhạc, và đo trên điện thoại thật."
+- Nói: thẳng thắn: "Gemini chậm buổi tối; kho nhạc miễn phí không có bài nổi tiếng; chưa đo độ trễ trên điện thoại. Bước tiếp theo là thêm nhà cung cấp AI thứ hai và đo trên điện thoại thật."
 
 ### 16.2 Kịch bản demo trực tiếp (khoảng 5 phút)
 
@@ -906,7 +921,7 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 1. Cắm sạc laptop Windows, chạy server: `uv run python -m bo_nao`. Chờ dòng báo server sẵn sàng.
 2. Mở trang thử `http://<địa chỉ máy>:8000` trên laptop. Gõ "chào" để chắc Gemini còn hạn mức và internet ổn.
 3. Điện thoại: bật Tailscale (hoặc cùng Wi-Fi), mở app, đặt nhân vật lên sàn.
-4. Kiểm tra bài "Better Now" có trong thư mục `nhac/`. Demo dùng bài có sẵn trên máy, không dùng Jamendo, vì tìm trên Jamendo hiện chưa khớp đúng bài.
+4. Kiểm tra bài "Better Now" có trong thư mục `nhac/`. Demo dùng bài có sẵn trên máy, vì Jamendo không có bài nổi tiếng.
 5. Quay sẵn một video demo trơn tru làm phương án dự phòng.
 6. Phòng ồn thì nói gần micro điện thoại.
 
@@ -914,7 +929,7 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 
 | # | Bạn nói | Khán giả thấy | Điểm cần nhấn |
 |---|---|---|---|
-| 1 | "Chào bạn!" | nhân vật cười chào, có giọng đọc | phản hồi đầu tiên, nét mặt happy |
+| 1 | "Chào bạn!" | nhân vật vẫy tay chào, có giọng đọc | phản hồi đầu tiên, động tác `waving` |
 | 2 | "Hôm nay Đà Lạt trời thế nào?" | nhân vật làm động tác suy nghĩ, rồi nói nhiệt độ thật | trạng thái `checking_weather`; số liệu thật, không bịa |
 | 3 | "Bật bài Better Now của Post Malone đi" | nhạc phát, nhân vật nhảy hiphop | điệu nhảy chọn theo thể loại; tên bài và giấy phép hiện trên màn |
 | 4 | "Nhỏ nhạc xuống chút" | nhạc nhỏ lại | lệnh `set_volume` |
@@ -922,7 +937,8 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 | 6 | "Mình tên An, mình thích mèo." rồi "Mình tên gì nhỉ?" | nhân vật gọi đúng tên | trí nhớ trong cuộc trò chuyện |
 | 7 | "Nói thật đi, bạn là người hay máy?" | nhân vật nhận là AI | quy tắc trung thực |
 | 8 | bấm nói nhưng im lặng | "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?" | chống bịa chữ từ tiếng ồn |
-| 9 (tùy chọn) | "Tin công nghệ hôm nay có gì?" | trạng thái tra cứu, rồi tóm tắt tin | tra internet, lượt này bị khóa lệnh |
+| 9 | "Đi theo mình đi", đi vài bước, rồi "Dừng lại đi" | nhân vật đi theo, rồi đứng lại | lệnh `follow` |
+| 10 (tùy chọn) | "Tin công nghệ hôm nay có gì?" | trạng thái tra cứu, rồi tóm tắt tin | tra internet, lượt này bị khóa lệnh |
 
 Muốn khoe trí nhớ dài hạn: sau bước 6, tắt app rồi mở lại, hỏi "Bạn còn nhớ mình thích gì không?". Có thể chiếu thêm lệnh `uv run python -m bo_nao.ky_uc` trên laptop để thấy ký ức đã lưu.
 
@@ -956,13 +972,13 @@ Nghe chưa tới 1 giây, đọc khoảng 1,5 giây; phần lớn thời gian c�
 Nhân vật báo lỗi `offline` bằng một câu nói. Phần nghe và đọc giọng vẫn ở máy, nhưng phần suy nghĩ cần Gemini. Hướng xa hơn là chạy một mô hình nhỏ ngay trên máy.
 
 **Bật được bài hát nổi tiếng không?**
-Hiện chỉ bật đúng bài có trên máy chủ. Kho miễn phí Jamendo không có nhạc của hãng đĩa. Muốn hợp pháp thì cần nối Spotify hoặc Apple Music phía ứng dụng, việc này cần chủ dự án quyết.
+Chỉ khi bài đó có file trên máy chủ. Không có thì nhân vật nói thật, không bật bài khác thay. Kho miễn phí Jamendo không có nhạc của hãng đĩa. Muốn hợp pháp thì cần nối Spotify hoặc Apple Music phía ứng dụng, việc này cần chủ dự án quyết.
 
 **Thêm tính năng mới có khó không?**
 Mỗi công cụ là một file trong `bo_nao/tools/`, server tự nhận. Ví dụ điều khiển đèn quạt (mốc 8) đã có chỗ cắm sẵn, không phải sửa lõi.
 
 **Làm sao biết hệ thống chạy đúng?**
-543 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
+667 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
 
 **Sao chạy trên laptop mà không đưa lên đám mây?**
 Mô hình nghe giọng cần card đồ họa, thuê máy có card trên đám mây khá đắt. Laptop có card RTX 3050 đủ nhanh, lại giữ giọng người dùng ở trong máy. Code chạy được trên máy khác (Mac, Windows), nên chuyển sang máy chủ riêng khi cần.

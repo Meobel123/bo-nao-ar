@@ -30,7 +30,7 @@ class Net:
             r = h(req)
             return await r if asyncio.iscoroutine(r) else r
         if h == 200:
-            return ok_response(json.dumps({"text": f"Mình là {model}", "emotion": "happy", "action": "idle"}))
+            return ok_response(json.dumps({"text": f"Mình là {model}", "action": "idle"}))
         return httpx.Response(h, json={"error": {"code": h, "message": "giả"}})
 
 
@@ -176,7 +176,7 @@ def test_both_down_during_cooldown_raises_and_stays_on_fallback():
 def after(seconds, model):
     async def h(req):
         await asyncio.sleep(seconds)
-        return ok_response(json.dumps({"text": model, "emotion": "happy", "action": "idle"}))
+        return ok_response(json.dumps({"text": model, "action": "idle"}))
 
     return h
 
@@ -250,5 +250,5 @@ def test_turn_log_records_which_model_answered(make_brain):
         app.state.brain = None
         app.state.sessions = None
     assert reply["type"] == "reply" and reply["text"] == "Mình là du-phong"
-    assert set(reply) == {"type", "id", "text", "emotion", "action", "commands"}  # hợp đồng với Unity không đổi
+    assert set(reply) == {"type", "id", "text", "commands"}  # LLM chọn idle lúc đang đứng: không gửi action
     assert last_turn_record()["llm_calls"][-1]["model"] == "du-phong"

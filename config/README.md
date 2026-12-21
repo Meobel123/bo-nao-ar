@@ -10,4 +10,4 @@ Sửa xong thì tắt và chạy lại server. Bí mật (khóa API) **không** 
 
 Chỉnh tính cách nhanh: sửa `persona.yaml`, chạy lại server, thử bằng `uv run python -m bo_nao.chat_cli`, rồi chạy bộ 20 câu thử `uv run python -m bo_nao.cau_thu` để so với lần trước.
 
-Danh sách cảm xúc, hành động, lệnh dùng chung với Unity nằm ở `contract.json` (thư mục gốc), không ở đây.
+Danh sách hành động, lệnh dùng chung với Unity nằm ở `contract.json` (thư mục gốc), không ở đây.

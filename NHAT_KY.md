@@ -2,6 +2,7 @@
 
 ## Trạng thái hiện tại
 
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.0** (2026-12-21). Code và test xong, `uv run pytest`: 667 passed. **Chưa thử với app Unity.** Cần báo chủ dự án bản 0.4.0 và kéo code mới về máy Windows cùng lúc với bản Unity V3.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -196,3 +197,18 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
 - 2026-12-19: Viết tài liệu triển khai toàn bộ dự án để báo cáo và làm slide thuyết trình: `docs/TAI_LIEU_TRIEN_KHAI.md` và `.pdf` (17 trang). Gồm: kiến trúc, công nghệ và lý do chọn, hợp đồng, từng tính năng và cách làm, xử lý lỗi, kiểm thử (543 test qua hết, chạy lại 19/12), số liệu đo, triển khai, 21 màn Figma, hạn chế, hướng phát triển, dàn 16 slide gợi ý. Việc còn treo: đổi server để hỏi lại trước khi xoá hết trí nhớ (thêm `confirm_forget_all` / `forget_all` vào hợp đồng), chờ người dùng đồng ý.
 - 2026-12-19: **Tài liệu triển khai bản 2** (`docs/TAI_LIEU_TRIEN_KHAI.md` và `.pdf`, 28 trang), theo yêu cầu dùng cho showcase: thêm mục lục; phần "Đọc trước" giải thích mọi thuật ngữ, từ viết tắt theo 8 nhóm; 6 điểm nổi bật; ví dụ thật (các tin của một lượt, cổng kiểm tra sửa một câu trả lời xấu, chạy thật), ví dụ minh họa trí nhớ và khóa sau tra cứu; mục 16 mới gồm lời nói gợi ý cho 16 slide, kịch bản demo 9 bước kèm cách xử lý sự cố, 10 câu hỏi đáp. Ghi thêm giới hạn tìm nhạc vào mục 7.3 và 15.
 - 2026-12-19: **Kiểm tra tìm nhạc** (người dùng báo không bật được đúng "[tên bài] của [nghệ sĩ]"): Jamendo không có nhạc của hãng đĩa (tìm "Sơn Tùng M-TP", "Ed Sheeran" ra 0 bài), và server bật kết quả đầu tiên Jamendo trả về mà không so lại (ví dụ "Lạc trôi của Sơn Tùng M-TP" ra "Noi Vuc Noi Troi" của Tembelek). Đề xuất sửa (chưa làm, chờ người dùng đồng ý): AI tách tên bài và nghệ sĩ, tìm theo hai trường, so kết quả, không khớp thì nói thật. Bài có trong `nhac/` vẫn bật đúng.
+- 2026-12-21: **Chủ dự án gửi bản giao việc V3** (21 trang). Đã so từng chữ với V2 và đối chiếu code; **chưa sửa code**, chờ người dùng đồng ý đổi hợp đồng. Khác V2:
+  - Bỏ hẳn trường `emotion` (mặt chỉ còn miệng mở, miệng đóng do Unity lo).
+  - `action` được bỏ trống = giữ nguyên tư thế; `idle` chỉ gửi khi cần đứng dậy, dừng nhảy, dừng đi bộ. Hành động lạ thì bỏ trường, không đổi thành idle.
+  - Thêm hành động `walk`, `happy`, `waving`; `think` do Unity tự làm, server không gửi. `laugh` chỉ khi rất buồn cười.
+  - Thêm lệnh `follow` (`enabled` true/false), chỉ khi người dùng bảo đi theo hoặc dừng.
+  - Đổi bảng thể loại → điệu nhảy: pop → graceful; country, Hawaii, R&B, jazz → rumba; boombap → hiphop. Code hiện tại: R&B ra hiphop, jazz ra graceful; pop, country, hawaiian, boombap ra ngẫu nhiên.
+  - Thời tiết, tra internet, giọng nói, trí nhớ, IoT, lộ trình 9 mốc: yêu cầu không đổi.
+  - Cần hỏi chủ dự án: bản Unity đang chạy theo V2 hay V3 và ngày đổi chung; đang ngồi hoặc nhảy mà có hành động một lần thì có đứng dậy không; `idle`, `sit`, nhảy có tắt `follow` không.
+- 2026-12-21: **Đã sửa theo V3** (người dùng đồng ý đổi hợp đồng, bản 0.4.0). Giữ giọng VieNeu Thục Đoan; nhà thông minh vẫn hoãn.
+  - **Chủ dự án trả lời:** (1) Unity sẽ chạy theo V3; (2) giữ hành động đang làm, đang ngồi thì không đứng dậy, happy và laugh là hai hành động riêng, các hành động không cắt ngang nhau (về idle rồi mới bắt đầu cái mới); (3) nhận `idle`, `sit` hoặc điệu nhảy thì tự tắt đi theo.
+  - **Cách làm của server:** đang ngồi hoặc nhảy thì bỏ happy, laugh, sad, waving; không gửi lại `sit` hay điệu nhảy đang diễn; bật `follow` thì không kèm `action` (kèm `idle` sẽ tắt đi theo). Ghi rõ trong `PROTOCOL.md`.
+  - **Tìm nhạc:** so tên bài và nghệ sĩ với yêu cầu, không khớp thì nói thật. Thử 21 yêu cầu thật: các bài từng bật nhầm giờ đều báo không có, bài có thật ra đúng bài. Đính chính: trước đây có nói bài của Alexander Nakarada có trên Jamendo, tìm lại thì không thấy.
+  - **Lỗi thật tìm ra khi thử với Gemini:** "Đi theo mình đi" thì AI nói "mình đi cùng bạn đây" nhưng không gọi công cụ. Đã sửa: câu bảo thẳng thì server tự thêm lệnh `follow`.
+  - **Thử thật:** hội thoại 15 lượt (ngồi, nhạc, đi theo) với cấu hình như server, 13 lượt trả lời đúng ý, 2 lượt lỗi do Google quá tải (buổi tối, lỗi 503 cả hai mô hình). Bộ 20 câu chạy bằng `gemini-3.5-flash-lite` vì mô hình chính đang quá tải. Sau khi hỏi lại các câu lỗi mạng: 18/20 câu có trả lời, JSON đúng ngay lần đầu cả 18, hành động hợp câu; 2 câu còn lại vẫn gặp lỗi 503.
+  - Bước tiếp theo: thử với app Unity bản V3; chạy lại bộ 20 câu với mô hình chính vào ban ngày.

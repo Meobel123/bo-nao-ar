@@ -13,7 +13,7 @@ Gói Python chứa toàn bộ "bộ não". Chạy server: `uv run python -m bo_n
 | `brain.py` | Một lượt suy nghĩ: lời nhắc, gọi AI, gọi công cụ, thử lại khi đầu ra hỏng, nhớ, quên |
 | `prompt.py` | Ghép lời nhắc hệ thống theo đúng 5 phần của bản giao việc |
 | `llm.py` | Lớp `LLMClient`: mọi lời gọi AI đi qua đây. `GeminiClient`, và `FallbackLLMClient` tự đổi sang mô hình dự phòng |
-| `gate.py` | Cổng kiểm tra 6 bước: đầu ra sai khuôn, cảm xúc hay hành động lạ, chữ quá dài, lệnh sai đều bị sửa hoặc bỏ |
+| `gate.py` | Cổng kiểm tra 6 bước: đầu ra sai khuôn, hành động lạ hay cắt ngang việc đang làm, chữ quá dài, lệnh sai đều bị sửa hoặc bỏ |
 | `state.py` | Trạng thái nhân vật: đang đứng, ngồi hay nhảy; có nhạc hay không |
 | `memory.py` | Bộ nhớ ngắn hạn của một cuộc trò chuyện (tóm tắt khi dài) |
 | `ky_uc.py` | Bộ nhớ dài hạn (SQLite trong `data/`). Xem danh sách: `uv run python -m bo_nao.ky_uc` |

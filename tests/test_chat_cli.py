@@ -55,14 +55,14 @@ def chat(url, questions=None, lines=None):
     return code, "\n".join(out)
 
 
-def test_question_prints_text_emotion_action(server):
+def test_question_prints_text_and_action(server):
     url, llm = server
-    llm.outputs = [reply_json("Chào bạn, hôm nay thế nào?", "happy", "laugh")]
+    llm.outputs = [reply_json("Chào bạn, hôm nay thế nào?", "laugh")]
     code, out = chat(url, ["Chào bạn"])
     assert code == 0
     assert "Bạn: Chào bạn" in out and "… đang nghĩ" in out
     assert "Mây: Chào bạn, hôm nay thế nào?" in out
-    assert "cảm xúc: happy   hành động: laugh" in out
+    assert "hành động: laugh" in out
     assert "giây)" in out  # có in thời gian trả lời
 
 
@@ -100,7 +100,7 @@ def test_server_not_running_gives_clear_hint():
 
 
 def test_format_reply_with_commands_and_voice():
-    m = {"type": "reply", "id": "x", "text": "Mở nhạc nè", "emotion": "happy", "action": "dance_graceful",
+    m = {"type": "reply", "id": "x", "text": "Mở nhạc nè", "action": "dance_graceful",
          "commands": [{"cmd": "play_music", "title": "Bài A", "artist": "Ca sĩ", "url": "http://a/b.mp3",
                        "license": "CC"}, {"cmd": "stop_music"}],
          "voice_url": "http://192.168.1.5:8000/giong/abc.wav"}

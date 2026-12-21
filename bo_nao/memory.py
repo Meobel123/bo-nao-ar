@@ -22,7 +22,7 @@ SUMMARY_SYSTEM = (
 @dataclass
 class Turn:
     user: str
-    reply_json: str  # câu trả lời của nhân vật, dạng JSON {"text","emotion","action"}
+    reply_json: str  # câu trả lời của nhân vật, dạng JSON {"text","action"} (action có thể vắng)
 
 
 @dataclass

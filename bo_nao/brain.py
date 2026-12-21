@@ -15,7 +15,7 @@ from bo_nao.contract import CONTRACT
 from pydantic import ValidationError
 
 from bo_nao.ky_uc import MemoryStore, extract_facts, prompt_text, wants_forget_all, wants_forget_that
-from bo_nao.gate import BadOutput, GateResult, _command_adapter, check_output
+from bo_nao.gate import ASK_DANCE, BadOutput, GateResult, _command_adapter, check_output
 from bo_nao.llm import ChatMessage, LLMClient, LLMError, ToolResult, ToolSpec, dumps
 from bo_nao.memory import ShortTermMemory
 from bo_nao.prompt import build_system_prompt, reply_schema, tools_section
@@ -89,6 +89,7 @@ class Brain:
                 [t.prompt_hint for t in self.tools.values() if t.prompt_hint],
                 (state or CharacterState()).describe_music() if "play_music" in self.tools else "",
                 set(self.tools),
+                (state or CharacterState()).describe_posture(),
             ),
             memories=self.memory_section(memory, user_text),
             conversation_summary=memory.summary,
@@ -190,7 +191,7 @@ class Brain:
                 log.warning(msg)
                 gated.fixes.append(msg)
             if reply.action in DANCES and not state.music_playing:
-                reply.action = "idle"
+                reply.action = None
             return
         if reply.commands:
             gated.fixes.append(f"Bỏ {len(reply.commands)} lệnh LLM tự viết (lệnh chỉ được tạo bằng công cụ)")
@@ -200,28 +201,42 @@ class Brain:
             log.error("Lệnh công cụ sai khuôn: %s", e.errors()[0].get("msg", ""))
             gated.fixes.append("Lệnh công cụ sai khuôn, bỏ")
             reply.commands = []
+        for name, tool in self.tools.items():
+            if name not in turn.calls and (extra := tool.direct_commands(user_text, state)):
+                gated.fixes.append(f"Người dùng bảo thẳng nhưng AI không gọi {name}: server tự thêm lệnh")
+                reply.commands += extra
         cmds = {c["cmd"] for c in reply.commands}
-        if "play_music" in cmds and turn.action in DANCES:
+        if any(c["cmd"] == "follow" and c["enabled"] for c in reply.commands):
+            # idle, sit và nhảy sẽ tắt chế độ đi theo ở phía Unity, nên lượt bật đi theo không kèm hành động.
+            if reply.action is not None:
+                gated.fixes.append(f"Bật đi theo: bỏ {reply.action}")
+            reply.action = None
+        elif "play_music" in cmds and turn.action in DANCES:
             if reply.action != turn.action:
                 gated.fixes.append(f"Có nhạc: nhảy {turn.action} theo thể loại")
             reply.action = turn.action
-        elif "stop_music" in cmds and (state.posture == "dancing" or reply.action in DANCES):
+        elif "stop_music" in cmds and state.posture == "dancing":
             if reply.action != "idle":
                 gated.fixes.append("Dừng nhạc: về idle")
             reply.action = "idle"
+        elif "stop_music" in cmds and reply.action in DANCES:
+            reply.action = None
         play_failed = any(t["name"] == "play_music" and not t.get("ok") and not t.get("refused") for t in tool_log)
         if play_failed and reply.action in DANCES and not state.music_playing:
             gated.fixes.append("Không bật được nhạc: không nhảy")
-            reply.action = "idle"
+            reply.action = None
+        if reply.action in DANCES and not state.music_playing and "play_music" not in cmds and not ASK_DANCE.search(user_text):
+            # Lệnh bật nhạc do LLM tự viết đã bị bỏ ở trên: không có nhạc thì không nhảy.
+            gated.fixes.append("Không có nhạc: không nhảy")
+            reply.action = None
 
-    def _template(self, tool_log: list[dict[str, Any]]) -> tuple[str, str] | None:
-        """(câu mẫu, cảm xúc), chỉ khi lượt này chạy đúng một công cụ và công cụ đó có câu mẫu."""
+    def _template(self, tool_log: list[dict[str, Any]]) -> str | None:
+        """Câu mẫu, chỉ khi lượt này chạy đúng một công cụ và công cụ đó có câu mẫu."""
         ran = [t for t in tool_log if not t.get("refused")]
         if len(ran) != 1 or ran[0]["name"] not in self.tools:
             return None
         tool = self.tools[ran[0]["name"]]
-        text = tool.template_reply(ran[0]["args"], ran[0]["result"])
-        return None if text is None else (text, tool.template_emotion if ran[0].get("ok") else "neutral")
+        return tool.template_reply(ran[0]["args"], ran[0]["result"])
 
     async def respond(
         self,
@@ -279,12 +294,11 @@ class Brain:
             memory.last_tools = {t["name"] for t in tool_log if not t.get("refused")}
             return gated
 
-        def from_template(template: tuple[str, str], why: str) -> GateResult:
-            text, emotion = template
+        def from_template(text: str, why: str) -> GateResult:
             msg = f"LLM không viết được câu trả lời ({why}): dùng câu mẫu từ kết quả công cụ"
             log.warning(msg)
             trace["template"] = True
-            gated = check_output(dumps({"text": text, "emotion": emotion, "action": "idle"}), user_text, state)
+            gated = check_output(dumps({"text": text}), user_text, state)
             gated.fixes.append(msg)
             return finish(gated)
 
@@ -391,7 +405,7 @@ class Brain:
                     ChatMessage(
                         "user",
                         f"(Hệ thống: câu trả lời trước không hợp lệ: {e}. "
-                        "Hãy trả lại đúng một đối tượng JSON có text, emotion, action.)",
+                        "Hãy trả lại đúng một đối tượng JSON có text, và action nếu cần.)",
                     ),
                 ]
                 continue
@@ -400,10 +414,11 @@ class Brain:
 
             # Công cụ lỗi mà câu trả lời vẫn có số: không để nhân vật bịa số liệu.
             ran = [t for t in tool_log if not t.get("refused")]
-            if ran and not any(t.get("ok") for t in ran) and NUMBERS.search(gated.reply.text):
+            # (Công cụ điều khiển như nhạc không trả số liệu; tên bài có chữ số thì vẫn được nhắc.)
+            data_tools = any(t["name"] in self.tools and not self.tools[t["name"]].controls for t in ran)
+            if data_tools and not any(t.get("ok") for t in ran) and NUMBERS.search(gated.reply.text):
                 msg = "Công cụ lỗi nhưng câu trả lời có số liệu: thay bằng câu nói thật"
                 log.warning(msg)
                 gated.fixes.append(msg)
                 gated.reply.text = TOOL_FAILED_TEXT
-                gated.reply.emotion = "sad"
             return finish(gated)

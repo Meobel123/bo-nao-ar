@@ -1,25 +1,24 @@
 {
-  "version": "0.3.0",
-  "emotions": {
-    "neutral": "Mặc định",
-    "happy": "Vui, khen, chào hỏi",
-    "sad": "Buồn, xin lỗi, tin xấu",
-    "angry": "Bực, phàn nàn (dùng rất ít)",
-    "surprised": "Bất ngờ, tin lạ",
-    "shy": "Ngại, được khen"
-  },
+  "version": "0.4.0",
   "actions": {
-    "idle": {"kind": "idle", "use_when": "Mặc định; cũng là lệnh để đứng dậy hoặc dừng nhảy"},
-    "think": {"kind": "once", "use_when": "Đang suy nghĩ, tra cứu, câu hỏi khó"},
-    "laugh": {"kind": "once", "use_when": "Chuyện vui"},
-    "sad": {"kind": "once", "use_when": "Chuyện buồn, xin lỗi"},
-    "sit": {"kind": "hold", "use_when": "Người dùng bảo ngồi hoặc nghỉ, trò chuyện thư giãn"},
-    "dance_graceful": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
-    "dance_rumba": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
-    "dance_passion": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"},
-    "hiphop": {"kind": "loop", "use_when": "Khi bật nhạc hoặc người dùng bảo nhảy"}
+    "idle": {"kind": "idle", "use_when": "Chỉ khi cần đứng dậy, dừng nhảy hoặc dừng đi bộ. Bình thường thì bỏ trống action"},
+    "walk": {"kind": "once", "use_when": "Đi bộ lại gần người dùng một lần rồi dừng"},
+    "think": {"kind": "auto", "use_when": "Unity tự làm khi nhận status, server không gửi"},
+    "laugh": {"kind": "once", "use_when": "Trò đùa hoặc tình huống rất buồn cười, không dùng cho vui bình thường"},
+    "happy": {"kind": "once", "use_when": "Vui vẻ nhẹ nhàng, bình thường"},
+    "sad": {"kind": "once", "use_when": "Tình huống buồn, thất vọng"},
+    "waving": {"kind": "once", "use_when": "Khi chào hoặc tạm biệt"},
+    "sit": {"kind": "hold", "use_when": "Khi được bảo ngồi"},
+    "dance_graceful": {"kind": "loop", "use_when": "Nhảy theo bài vui nhẹ nhàng: pop, ballad"},
+    "dance_rumba": {"kind": "loop", "use_when": "Nhảy theo bài đồng quê, Hawaii, Latin, R&B, jazz"},
+    "dance_passion": {"kind": "loop", "use_when": "Nhảy theo bài cực sôi động: nhạc điện tử, rock ồn"},
+    "hiphop": {"kind": "loop", "use_when": "Nhảy theo hiphop, rap, boombap, trap"}
   },
   "commands": {
+    "follow": {
+      "fields": ["enabled"],
+      "meaning": "Bật (true) hoặc tắt (false) chế độ đi theo liên tục"
+    },
     "play_music": {
       "fields": ["title", "artist", "url", "license"],
       "meaning": "Phát một bài từ địa chỉ truyền phát"

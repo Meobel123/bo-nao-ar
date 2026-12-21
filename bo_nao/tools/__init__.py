@@ -86,8 +86,9 @@ class Tool(ABC):
     def prefetch(self, user_text: str, turn: TurnContext) -> None:
         """Lấy sẵn dữ liệu trong lúc chờ LLM quyết định có gọi công cụ không. Chỉ dùng cho việc đọc, không đổi gì."""
 
-    # Cảm xúc đi kèm câu mẫu khi công cụ chạy được (chạy lỗi thì luôn là neutral).
-    template_emotion: str = "neutral"
+    def direct_commands(self, user_text: str, state: Any) -> list[dict[str, Any]]:
+        """Lệnh chắc chắn phải có khi người dùng bảo thẳng mà LLM quên gọi công cụ (chỉ nói suông). Mặc định: không có."""
+        return []
 
     def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
         """Câu trả lời theo mẫu từ kết quả vừa lấy, dùng khi LLM không kịp viết câu trả lời.

@@ -2,12 +2,12 @@
 
 Sáu việc, đúng thứ tự trong bản giao việc:
 1. Đọc đầu ra thành JSON.
-2. Kiểm tra đủ trường text, emotion, action và đúng kiểu.
-3. emotion ngoài danh sách → neutral; action ngoài danh sách → idle (ghi log cảnh báo).
+2. Kiểm tra có text đúng kiểu; action (nếu có) và commands đúng kiểu.
+3. action ngoài danh sách thì bỏ trường đó, nghĩa là không đổi gì (ghi log cảnh báo).
 4. Làm sạch text: bỏ emoji, ký hiệu định dạng, địa chỉ web; cắt ở cuối câu nếu quá dài; không để rỗng.
 5. Kiểm tra từng lệnh trong commands: cmd trong bảng lệnh, đủ trường, đúng khoảng giá trị.
-6. Quy tắc nghiệp vụ: chỉ nhảy khi có nhạc hoặc được yêu cầu; đang ngồi/đang nhảy thì
-   quyết định có gửi idle hay không theo trạng thái đã nhớ.
+6. Quy tắc nghiệp vụ (hàm decide_action): chỉ nhảy khi có nhạc hoặc được yêu cầu; chỉ gửi idle khi cần
+   đứng dậy, dừng nhảy, dừng đi; đang ngồi hoặc đang nhảy thì không chen hành động "một lần" vào.
 
 Lỗi không sửa được (JSON hỏng, thiếu text, text rỗng) ném BadOutput để thử lại hoặc báo lỗi.
 """
@@ -22,8 +22,8 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from bo_nao.contract import ACTIONS, COMMANDS, EMOTIONS, REPLY_MAX_CHARS, Command
-from bo_nao.state import DANCES, CharacterState
+from bo_nao.contract import ACTIONS, COMMANDS, REPLY_MAX_CHARS, Command
+from bo_nao.state import DANCES, HOLDS, ONCE, CharacterState
 
 log = logging.getLogger("bo_nao.gate")
 
@@ -36,10 +36,16 @@ _SPACES = re.compile(r"\s+")
 _SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
 _command_adapter: TypeAdapter[Any] = TypeAdapter(Command)
 
-# Từ khóa trong câu người dùng (viết thường).
-ASK_DANCE = ("nhảy", "múa", "quẩy", "dance")
-ASK_STAND = ("đứng", "dậy", "stand", "get up")
-ASK_STOP = ("dừng", "thôi", "ngừng", "stop")
+# Người dùng bảo nhân vật làm gì (tìm trong câu nói).
+ASK_DANCE = re.compile(r"nhảy|múa|quẩy|dance", re.I)
+ASK_STAND = re.compile(r"\bđứng\b|\bdậy (đi|nào|thôi|nha|nhé)|stand up|get up", re.I)
+ASK_STOP = re.compile(r"dừng|thôi|ngừng|stop", re.I)
+ASK_SIT = re.compile(r"ngồi|nghỉ|\bsit\b", re.I)
+ASK_COME = re.compile(r"lại (gần|đây)|(đến|tới|qua|sang|ra) đây|(đến|tới) gần|đi bộ|bước|come (here|closer)|walk", re.I)
+ASK_HALT = re.compile(r"(dừng|đứng) (lại|yên)|(đừng|thôi|ngừng|dừng) (đi|bước)|\bstop\b", re.I)
+# Bảo thẳng, không cần AI chọn idle: "đứng dậy đi", "thôi nhảy đi". Câu có "đừng", "không" ở ngay trước thì không tính.
+ORDER_STAND = re.compile(r"(?<!đừng )(?<!không )(?<!khỏi )(đứng (dậy|lên)|stand up|get up)", re.I)
+ORDER_STOP_DANCE = re.compile(r"(?<!đừng )(?<!không )(dừng|ngừng|thôi|đừng|ngưng) (nhảy|múa)|stop dancing", re.I)
 
 
 class BadOutput(ValueError):
@@ -49,15 +55,13 @@ class BadOutput(ValueError):
 @dataclass
 class CleanReply:
     text: str
-    emotion: str
-    action: str
+    action: str | None = None  # None: không đổi gì, trường action không được gửi
     commands: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> str:
         """Dạng lưu vào lịch sử trò chuyện (không kèm commands)."""
-        return json.dumps(
-            {"text": self.text, "emotion": self.emotion, "action": self.action}, ensure_ascii=False
-        )
+        out = {"text": self.text} if self.action is None else {"text": self.text, "action": self.action}
+        return json.dumps(out, ensure_ascii=False)
 
 
 @dataclass
@@ -94,9 +98,58 @@ def clean_text(text: str, max_chars: int = REPLY_MAX_CHARS) -> str:
     return (cut or head).strip()
 
 
-def _asks(user_text: str, words: tuple[str, ...]) -> bool:
-    t = user_text.lower()
-    return any(w in t for w in words)
+def decide_action(
+    action: str | None, user_text: str, state: CharacterState, music_on: bool
+) -> tuple[str | None, str]:
+    """Quy tắc nghiệp vụ cho hành động: (hành động sẽ gửi hoặc None, lý do nếu đã sửa).
+
+    Các hành động không cắt ngang nhau: đang ngồi, đang nhảy thì giữ nguyên cho tới khi người dùng bảo đổi.
+    """
+    busy = state.posture != "standing"
+    doing = "ngồi" if state.posture == "sitting" else "nhảy"
+    dancing_on = state.posture == "dancing" and music_on
+    # "Đừng nhảy nữa" có chữ "nhảy" nhưng không phải bảo nhảy.
+    stop_dance = bool(ORDER_STOP_DANCE.search(user_text))
+    asks_dance = bool(ASK_DANCE.search(user_text)) and not stop_dance
+
+    if (state.posture == "sitting" and ORDER_STAND.search(user_text) and action not in DANCES and action != "walk") or (
+        state.posture == "dancing" and stop_dance and action not in HOLDS
+    ):
+        return "idle", "" if action == "idle" else f"Người dùng bảo thôi {doing}: gửi idle"
+    if action is None:
+        return None, ""
+
+    if action in DANCES:
+        if stop_dance:
+            return None, f"Người dùng bảo đừng nhảy: bỏ {action}"
+        if not music_on and not asks_dance:
+            return None, f"Không có nhạc và người dùng không bảo nhảy: bỏ {action}"
+        if busy and not asks_dance:
+            return None, "" if action == state.current_action else f"Đang {doing}, người dùng không bảo nhảy: bỏ {action}"
+        return action, ""
+    if action in HOLDS:
+        if action == state.current_action:
+            return None, ""  # đang ngồi sẵn: gửi lại sẽ làm Unity diễn lại động tác ngồi xuống
+        if (dancing_on or state.following) and not ASK_SIT.search(user_text):
+            return None, f"Đang {'nhảy' if dancing_on else 'đi theo'}, người dùng không bảo ngồi: bỏ {action}"
+        return action, ""
+    if action == "walk":
+        if state.following:
+            return None, "Đang đi theo người dùng rồi: bỏ walk"
+        if busy and not ASK_COME.search(user_text):
+            return None, f"Đang {doing}, người dùng không bảo lại gần: bỏ walk"
+        return action, ""
+    if action in ONCE:
+        return (None, f"Đang {doing}: không chen {action}") if busy else (action, "")
+
+    # idle: chỉ gửi khi thật sự cần đứng dậy, dừng nhảy hoặc dừng đi bộ.
+    if state.posture == "sitting":
+        ok = bool(ASK_STAND.search(user_text))
+    elif state.posture == "dancing":
+        ok = not music_on or bool(ASK_STOP.search(user_text) or ASK_STAND.search(user_text))
+    else:
+        ok = bool(ASK_HALT.search(user_text))
+    return ("idle", "") if ok else (None, f"Chưa có lý do {'thôi ' + doing if busy else 'gửi idle'}: bỏ idle")
 
 
 def check_output(raw: str, user_text: str = "", state: CharacterState | None = None) -> GateResult:
@@ -119,26 +172,19 @@ def check_output(raw: str, user_text: str = "", state: CharacterState | None = N
     text = data.get("text")
     if not isinstance(text, str):
         raise BadOutput("Thiếu trường text hoặc text không phải chữ")
-    emotion = data.get("emotion")
-    if not isinstance(emotion, str):
-        fix(f"Thiếu hoặc sai kiểu emotion ({emotion!r}), dùng neutral")
-        emotion = "neutral"
-    action = data.get("action")
-    if not isinstance(action, str):
-        fix(f"Thiếu hoặc sai kiểu action ({action!r}), dùng idle")
-        action = "idle"
+    action = data.get("action") or None  # thiếu, null hoặc rỗng đều là "không đổi gì"
+    if action is not None and not isinstance(action, str):
+        fix(f"Sai kiểu action ({action!r}), bỏ")
+        action = None
     raw_commands = data.get("commands", [])
     if not isinstance(raw_commands, list):
         fix(f"commands không phải danh sách ({type(raw_commands).__name__}), bỏ qua")
         raw_commands = []
 
-    # 3. Cảm xúc, hành động phải nằm trong danh sách.
-    if emotion not in EMOTIONS:
-        fix(f"Cảm xúc lạ {emotion!r}, đổi thành neutral")
-        emotion = "neutral"
-    if action not in ACTIONS:
-        fix(f"Hành động lạ {action!r}, đổi thành idle")
-        action = "idle"
+    # 3. Hành động phải nằm trong danh sách (think do Unity tự làm nên cũng không được gửi).
+    if action is not None and action not in ACTIONS:
+        fix(f"Hành động lạ {action!r}, bỏ")
+        action = None
 
     # 4. Làm sạch text.
     cleaned = clean_text(text)
@@ -162,16 +208,8 @@ def check_output(raw: str, user_text: str = "", state: CharacterState | None = N
     # 6. Quy tắc nghiệp vụ.
     cmds = {c["cmd"] for c in commands}
     music_on = (state.music_playing or "play_music" in cmds) and "stop_music" not in cmds
-    if action in DANCES and not music_on and not _asks(user_text, ASK_DANCE):
-        fix(f"Không có nhạc và người dùng không bảo nhảy, đổi {action} thành idle")
-        action = "idle"
-    if action == "idle":
-        if state.posture == "sitting" and not _asks(user_text, ASK_STAND):
-            # Gửi idle lúc này sẽ làm nhân vật đứng dậy mà không có lý do.
-            fix("Đang ngồi, người dùng chưa bảo đứng dậy: giữ sit")
-            action = state.current_action
-        elif state.posture == "dancing" and music_on and not _asks(user_text, ASK_STOP):
-            fix("Đang nhảy theo nhạc, chưa có lý do dừng: giữ điệu nhảy")
-            action = state.current_action
+    action, why = decide_action(action, user_text, state, music_on)
+    if why:
+        fix(why)
 
-    return GateResult(CleanReply(cleaned, emotion, action, commands), fixes)
+    return GateResult(CleanReply(cleaned, action, commands), fixes)

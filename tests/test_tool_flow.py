@@ -37,7 +37,7 @@ def brain_with(llm, tool) -> Brain:
 
 def test_brain_calls_weather_then_answers():
     tool = weather_tool()
-    llm = FakeLLM([tool_call(location="", days=1), reply_json("Sài Gòn đang 34 độ C, mưa phùn nhé.", "neutral", "idle")])
+    llm = FakeLLM([tool_call(location="", days=1), reply_json("Sài Gòn đang 34 độ C, mưa phùn nhé.", "idle")])
     statuses = []
 
     async def on_status(s):
@@ -103,7 +103,7 @@ def test_weather_prompt_hint_in_system_prompt():
 
 def test_network_error_makes_character_tell_the_truth():
     tool = weather_tool(network_down)
-    llm = FakeLLM([tool_call(), reply_json("Mình chưa xem được thời tiết lúc này, bạn hỏi lại sau nhé.", "sad", "idle")])
+    llm = FakeLLM([tool_call(), reply_json("Mình chưa xem được thời tiết lúc này, bạn hỏi lại sau nhé.", "idle")])
     r = asyncio.run(brain_with(llm, tool).respond("trời thế nào", ShortTermMemory()))
     sent_to_llm = llm.calls[1]["messages"][-1].tool_results[0].response
     assert set(sent_to_llm) == {"loi"} and "không đoán" in sent_to_llm["loi"]
@@ -113,7 +113,7 @@ def test_network_error_makes_character_tell_the_truth():
 
 def test_network_error_but_llm_invents_numbers_is_overridden():
     tool = weather_tool(network_down)
-    llm = FakeLLM([tool_call(), reply_json("Hôm nay 30 độ C, nắng đẹp lắm!", "happy", "idle")])
+    llm = FakeLLM([tool_call(), reply_json("Hôm nay 30 độ C, nắng đẹp lắm!", "idle")])
     r = asyncio.run(brain_with(llm, tool).respond("trời thế nào", ShortTermMemory()))
     assert r.reply.text == TOOL_FAILED_TEXT
     assert any("bịa" in f or "số liệu" in f for f in r.fixes)
@@ -214,7 +214,7 @@ def test_gemini_tool_round_trip_body():
 @pytest.fixture
 def ws_with_weather():
     tool = weather_tool()
-    llm = FakeLLM([tool_call(), reply_json("Sài Gòn đang 34 độ C nha.", "neutral", "idle")])
+    llm = FakeLLM([tool_call(), reply_json("Sài Gòn đang 34 độ C nha.", "idle")])
     app.state.brain = brain_with(llm, tool)
     app.state.sessions = SessionStore()
     try:
@@ -242,6 +242,6 @@ def test_forecast_payload_is_what_open_meteo_returns():
 
 def test_network_error_but_llm_invents_spelled_numbers_is_overridden():
     tool = weather_tool(network_down)
-    llm = FakeLLM([tool_call(), reply_json("Hôm nay khoảng ba mươi độ C, nắng đẹp.", "happy", "idle")])
+    llm = FakeLLM([tool_call(), reply_json("Hôm nay khoảng ba mươi độ C, nắng đẹp.", "idle")])
     r = asyncio.run(brain_with(llm, tool).respond("trời thế nào", ShortTermMemory()))
     assert r.reply.text == TOOL_FAILED_TEXT

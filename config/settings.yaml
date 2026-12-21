@@ -197,13 +197,13 @@ music:
     jazz: [jazz]
     cổ điển: [classical]
     piano: [piano]
-  # Thể loại → điệu nhảy (một trong dance_graceful, dance_rumba, dance_passion, hiphop).
-  # Không khớp thể loại nào thì chọn ngẫu nhiên.
+  # Thể loại → điệu nhảy, theo bản giao việc V3 (một trong dance_graceful, dance_rumba, dance_passion, hiphop).
+  # Bài có nhiều thể loại: "pop" xét sau cùng. Không khớp thể loại nào thì chọn ngẫu nhiên.
   dance_by_genre:
-    hiphop: [hiphop, rap, trap, rnb, "r&b", urban, funk]
-    dance_rumba: [latin, rumba, salsa, bachata, reggaeton, cumbia, bossanova, tropical, reggae]
-    dance_passion: [rock, metal, electronic, edm, dance, house, techno, tango, flamenco, punk, disco]
-    dance_graceful: [classical, ballad, acoustic, jazz, lounge, ambient, piano, folk, waltz, chillout, relaxing, soundtrack]
+    hiphop: [hiphop, "hip hop", rap, boombap, "boom bap", trap, urban, funk]
+    dance_rumba: [country, "đồng quê", hawaii, hawaiian, latin, rnb, "r&b", jazz, rumba, salsa, bachata, reggaeton, cumbia, bossanova, tropical, reggae]
+    dance_passion: [rock, metal, electronic, "điện tử", edm, dance, house, techno, tango, flamenco, punk, disco]
+    dance_graceful: [pop, ballad, classical, acoustic, lounge, ambient, piano, folk, waltz, chillout, relaxing, soundtrack]
 
 # Múi giờ dùng để báo ngày giờ hiện tại cho LLM.
 timezone: Asia/Ho_Chi_Minh

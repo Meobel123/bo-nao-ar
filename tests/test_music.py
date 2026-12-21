@@ -27,6 +27,7 @@ from bo_nao.tools.music import (
     Track,
     fold,
     license_name,
+    strip_request,
 )
 from tests.conftest import FakeLLM, reply_json, tool_call
 from tests.test_search import make_tool as make_search_tool
@@ -143,9 +144,10 @@ def test_local_no_match_and_empty_folder(tmp_path):
 
 def test_jamendo_search_by_name():
     j = jamendo()
-    t = run(j.find("calm morning", []))
-    p = j.net.requests[0].url.params
-    assert p["client_id"] == "cid-test" and p["format"] == "json" and p["search"] == "calm morning"
+    t = run(j.match("calm morning", "Lena Piano"))
+    p, p2 = (r.url.params for r in j.net.requests)
+    assert p["client_id"] == "cid-test" and p["format"] == "json"
+    assert (p["name"], p["artist_name"], p2["search"]) == ("calm morning", "Lena Piano", "calm morning Lena Piano")
     assert p["include"] == "musicinfo" and p["audioformat"] == "mp32"
     assert t.title == "Calm Morning" and t.artist == "Lena Piano" and t.source == "jamendo"
     assert t.url.startswith("https://") and t.license.startswith("CC BY-NC-SA 3.0")  # đọc từ dữ liệu bài
@@ -154,14 +156,14 @@ def test_jamendo_search_by_name():
 
 def test_jamendo_search_by_mood_tags():
     j = jamendo()
-    run(j.find("nhẹ nhàng", ["relaxing", "calm"]))
+    run(j.find_by_tags(["relaxing", "calm"]))
     p = j.net.requests[0].url.params
     assert p["fuzzytags"] == "relaxing calm" and "search" not in p
 
 
 def test_jamendo_without_client_id_no_network():
     j = jamendo(client_id="")
-    assert run(j.find("x", [])) is None and j.net.requests == []
+    assert run(j.match("x", "")) is None and run(j.find_by_tags([])) is None and j.net.requests == []
 
 
 @pytest.mark.parametrize("handler", [
@@ -171,12 +173,106 @@ def test_jamendo_without_client_id_no_network():
 ])
 def test_jamendo_errors_raise(handler):
     with pytest.raises(MusicError):
-        run(jamendo(handler).find("x", []))
+        run(jamendo(handler).match("x", ""))
 
 
 def test_jamendo_no_results():
     j = jamendo(lambda r: httpx.Response(200, json={"headers": {"code": 0}, "results": []}))
-    assert run(j.find("xyz", [])) is None
+    assert run(j.match("xyz", "")) is None
+
+
+# ----- Đúng bài người dùng nêu, không bật bài khác -----
+
+def results(*songs):
+    """Jamendo giả trả các bài (tên, nghệ sĩ, thể loại) cho mọi câu tìm, kể cả khi không khớp."""
+    items = [{"name": n, "artist_name": a, "audio": f"https://x/{i}.mp3", "license_ccurl": "",
+              "musicinfo": {"tags": {"genres": list(g), "vartags": []}}} for i, (n, a, *g) in enumerate(songs)]
+    return lambda r: httpx.Response(200, json={"headers": {"code": 0}, "results": items})
+
+
+@pytest.mark.parametrize("title, artist, songs", [
+    # Những lần bật nhầm thật ngày 2026-12-19.
+    ("Lạc trôi", "Sơn Tùng M-TP", [("Noi Vuc Noi Troi", "Tembelek")]),
+    ("Shape of You", "Ed Sheeran", [("The Shape Of Hope", "Music-Panda"), ("podnebo prod. - shape of you | FREE", "podnebo prod.")]),
+    ("Hello", "Adele", [("hello", "roughcopies"), ("Rays by Adele Vivari", "Adele Vivari")]),
+    ("Wake Up", "Alexander Nakarada", [("Wake Up", "NxSG")]),
+    ("", "Adele", [("Rays", "Adele Vivari")]),
+    ("Shape of You", "", [("The Shape Of Hope", "Music-Panda")]),
+])
+def test_wrong_song_is_never_played(tmp_path, title, artist, songs):
+    f = finder(tmp_path, handler=results(*songs))
+    assert run(f.find(title=title, artist=artist)) is None
+    said = f"{title} của {artist}" if title and artist else title or artist
+    assert run(f.find(f"bật bài {said} đi")) is None  # LLM chỉ điền query thì cũng vậy
+
+
+@pytest.mark.parametrize("args", [
+    {"title": "Red Light", "artist": "Egor Budennyy"}, {"title": "red light", "artist": "egor budenny"},
+    {"query": "Red Light của Egor Budennyy"}, {"query": "bật bài Red Light của Egor Budennyy nhé"}, {"title": "Red Light"},
+])
+def test_right_song_is_picked_even_when_listed_later(tmp_path, args):
+    f = finder(tmp_path, handler=results(("Red", "Crispy Man"), ("LOW", "Egor Budennyy"), ("RED LIGHT (feat. An)", "Egor Budennyy")))
+    t = run(f.find(**args))
+    assert t.title == "RED LIGHT (feat. An)" and t.artist == "Egor Budennyy"
+
+
+def test_artist_only_and_genre_words(tmp_path):
+    f = finder(tmp_path, handler=results(("Red", "Crispy Man", "rock"), ("Low", "Egor Budennyy", "lofi")))
+    assert run(f.find(artist="Egor Budennyy")).title == "Low"
+    assert run(f.find("nhạc của Egor Budennyy")).title == "Low"
+    assert run(f.find("nhạc lofi")).title == "Low"
+    assert run(f.find("nhạc dân ca")) is None
+
+
+@pytest.mark.parametrize("args, title", [
+    ({"title": "Better Now", "artist": "Post Malone"}, "Better Now"), ({"query": "Better Now của Post Malone"}, "Better Now"),
+    ({"title": "better nao", "artist": "post malon"}, "Better Now"), ({"title": "Mưa Hồng"}, "Mưa Hồng"),
+    ({"artist": "Trịnh Công Sơn"}, "Mưa Hồng"), ({"query": "nhạc của Trịnh Công Sơn"}, "Mưa Hồng"),
+    ({"title": "Better Now", "artist": "Lady Gaga"}, None),
+])
+def test_local_song_matched_by_title_and_artist(tmp_path, args, title):
+    t = run(finder(tmp_path, handler=results()).find(**args))
+    assert (t.title if t else None) == title
+
+
+@pytest.mark.parametrize("said, name", [
+    ("bật cho mình bài Better Now nhé", "Better Now"), ("mở nhạc nhẹ nhàng đi", "nhẹ nhàng"), ("bài hát Mưa Hồng", "Mưa Hồng"),
+    ("Em của ngày hôm qua", "Em của ngày hôm qua"), ("Thế giới của em", "Thế giới của em"), ("Đừng đi", "Đừng đi"), ("bật nhạc đi", ""),
+    ("nghe Đi đu đưa đi", "Đi đu đưa"),
+])
+def test_strip_request_keeps_song_name(said, name):
+    assert strip_request(said) == name
+
+
+def test_title_containing_cua_is_tried_whole(tmp_path):
+    f = finder(tmp_path, handler=results(), files=("Chuyện Của Mùa Đông - Hà Anh Tuấn.mp3",))
+    assert run(f.find("bật bài Chuyện của mùa đông")).artist == "Hà Anh Tuấn"
+
+
+def test_mood_in_title_field_still_finds_music(tmp_path):
+    f = finder(tmp_path)
+    assert run(f.find(title="nhẹ nhàng")).title == "Calm Morning"
+    assert "fuzzytags" in f.jamendo.net.requests[0].url.params
+
+
+def test_one_jamendo_search_failing_is_not_fatal(tmp_path):
+    ok = results(("Red Light", "Egor Budennyy"))
+    f = finder(tmp_path, handler=lambda r: httpx.Response(500) if "name" in r.url.params else ok(r))
+    assert run(f.find(title="Red Light", artist="Egor Budennyy")).title == "Red Light"
+
+
+def test_jamendo_names_are_unescaped(tmp_path):
+    f = finder(tmp_path, handler=results(("Ting &amp; Tung", "A&#039;B")))
+    t = run(f.find(title="Ting & Tung"))
+    assert (t.title, t.artist) == ("Ting & Tung", "A'B")
+
+
+def test_brain_song_not_found_no_music_no_dance(tmp_path):
+    llm = FakeLLM([tool_call("play_music", query="24K Magic", title="24K Magic", artist="Bruno Mars"),
+                   reply_json("Mình không có bài 24K Magic rồi, nghe nhạc sôi động nhé?", "hiphop")])
+    r = respond(music_brain(tmp_path, llm, handler=results(("Magic", "Ai Đó"))), "bật bài 24K Magic của Bruno Mars", CharacterState())
+    assert r.reply.commands == [] and r.reply.action is None
+    assert "24K Magic" in r.reply.text  # tên bài có chữ số không bị coi là số liệu bịa
 
 
 # ----- Thứ tự tìm và điệu nhảy -----
@@ -193,6 +289,10 @@ def test_local_first_then_jamendo(tmp_path):
     (["hiphop"], "hiphop"), (["rap", "pop"], "hiphop"), (["latin"], "dance_rumba"), (["reggaeton"], "dance_rumba"),
     (["rock"], "dance_passion"), (["electronic"], "dance_passion"), (["classical"], "dance_graceful"),
     (["Piano"], "dance_graceful"),
+    # Bảng của bản giao việc V3.
+    (["pop"], "dance_graceful"), (["ballad"], "dance_graceful"), (["country"], "dance_rumba"), (["đồng quê"], "dance_rumba"),
+    (["hawaiian"], "dance_rumba"), (["R&B"], "dance_rumba"), (["rnb"], "dance_rumba"), (["jazz"], "dance_rumba"),
+    (["boombap"], "hiphop"), (["trap"], "hiphop"), (["pop", "hiphop"], "hiphop"), (["pop", "electronic"], "dance_passion"),
 ])
 def test_dance_by_genre(tmp_path, genres, dance):
     f = finder(tmp_path)
@@ -259,7 +359,7 @@ def respond(brain, text, state, base="http://192.168.1.50:8000"):
 
 
 def test_brain_play_adds_command_and_dance(tmp_path):
-    llm = FakeLLM([tool_call("play_music", query="nhẹ nhàng"), reply_json("Mình bật Calm Morning của Lena Piano nha.", "happy", "idle")])
+    llm = FakeLLM([tool_call("play_music", query="nhẹ nhàng"), reply_json("Mình bật Calm Morning của Lena Piano nha.", "idle")])
     r = respond(music_brain(tmp_path, llm), "Bật nhạc nhẹ nhàng đi", CharacterState())
     assert [c["cmd"] for c in r.reply.commands] == ["play_music"]
     assert r.reply.commands[0]["license"].startswith("CC BY-NC-SA")
@@ -267,7 +367,7 @@ def test_brain_play_adds_command_and_dance(tmp_path):
 
 
 def test_brain_drops_commands_llm_wrote_itself(tmp_path):
-    fake = reply_json("Bật nè", "happy", "idle",
+    fake = reply_json("Bật nè", "idle",
                       commands=[{"cmd": "play_music", "title": "A", "artist": "B", "url": "https://evil.example/x.mp3", "license": "CC"}])
     r = respond(music_brain(tmp_path, FakeLLM([fake])), "bật nhạc", CharacterState())
     assert r.reply.commands == [] and any("tự viết" in f for f in r.fixes)
@@ -275,23 +375,23 @@ def test_brain_drops_commands_llm_wrote_itself(tmp_path):
 
 def test_brain_stop_music_goes_idle(tmp_path):
     state = CharacterState(posture="dancing", current_action="hiphop", music_playing=True)
-    llm = FakeLLM([tool_call("stop_music"), reply_json("Tắt rồi nha.", "neutral", "hiphop")])
+    llm = FakeLLM([tool_call("stop_music"), reply_json("Tắt rồi nha.", "hiphop")])
     r = respond(music_brain(tmp_path, llm), "Dừng nhạc đi", state)
     assert r.reply.commands == [{"cmd": "stop_music"}] and r.reply.action == "idle"
 
 
 def test_brain_stop_music_while_sitting_keeps_sitting(tmp_path):
     state = CharacterState(posture="sitting", current_action="sit", music_playing=True)
-    llm = FakeLLM([tool_call("stop_music"), reply_json("Tắt rồi nha.", "neutral", "idle")])
+    llm = FakeLLM([tool_call("stop_music"), reply_json("Tắt rồi nha.", "idle")])
     r = respond(music_brain(tmp_path, llm), "tắt nhạc đi", state)
-    assert r.reply.commands == [{"cmd": "stop_music"}] and r.reply.action == "sit"
+    assert r.reply.commands == [{"cmd": "stop_music"}] and r.reply.action is None
 
 
 def test_no_dance_when_music_could_not_play(tmp_path):
-    llm = FakeLLM([tool_call("play_music", query="xyz"), reply_json("Không tìm thấy bài đó, mà mình nhảy nhé!", "happy", "dance_rumba")])
+    llm = FakeLLM([tool_call("play_music", query="xyz"), reply_json("Không tìm thấy bài đó, mà mình nhảy nhé!", "dance_rumba")])
     r = respond(music_brain(tmp_path, llm, handler=lambda r: httpx.Response(200, json={"headers": {"code": 0}, "results": []})),
                 "bật bài xyz rồi nhảy đi", CharacterState())
-    assert r.reply.commands == [] and r.reply.action == "idle"
+    assert r.reply.commands == [] and r.reply.action is None
 
 
 def test_brain_volume(tmp_path):
@@ -358,7 +458,7 @@ def test_music_file_served_and_folder_protected(music_server):
 
 
 def play_and_end(c, llm, ws_url="/ws"):
-    llm.outputs = [tool_call("play_music", query="Better Now"), reply_json("Bật Better Now của Post Malone nè.", "happy", "idle")]
+    llm.outputs = [tool_call("play_music", query="Better Now"), reply_json("Bật Better Now của Post Malone nè.", "idle")]
     with c.websocket_connect(ws_url) as ws:
         ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "Bật bài Better Now"}))
         assert ws.receive_json()["state"] == "thinking"
@@ -378,10 +478,9 @@ def test_ws_play_uses_network_address_not_localhost(music_server):
     cmd = reply["commands"][0]
     assert cmd["url"] == "http://192.168.1.50:8000/nhac/Better%20Now%20-%20Post%20Malone.mp3"
     assert reply["action"] == "dance_rumba"
-    assert ended == {"type": "reply", "id": "server-1", "text": config.settings()["music"]["ended_text"],
-                     "emotion": "happy", "action": "idle", "commands": []}
+    assert ended == {"type": "reply", "id": "server-1", "text": config.settings()["music"]["ended_text"], "action": "idle", "commands": []}
     assert after[0] == {"type": "status", "id": "t-2", "state": "thinking"}
-    assert after[1]["id"] == "t-2" and after[1]["action"] == "idle"  # hết nhạc: không nhảy tiếp
+    assert after[1]["id"] == "t-2" and "action" not in after[1]  # hết nhạc: không nhảy tiếp
 
 
 def test_ws_phone_address_used_as_is(music_server):
@@ -397,7 +496,7 @@ def test_ws_stop_music_sends_idle(music_server):
         ws.send_text(json.dumps({"type": "user_text", "id": "t-1", "text": "bật bài Better Now"}))
         ws.receive_json()
         assert ws.receive_json()["action"] == "dance_rumba"
-        llm.outputs = [tool_call("stop_music"), reply_json("Tắt rồi nha", "neutral", "dance_rumba")]
+        llm.outputs = [tool_call("stop_music"), reply_json("Tắt rồi nha", "dance_rumba")]
         ws.send_text(json.dumps({"type": "user_text", "id": "t-2", "text": "dừng nhạc đi"}))
         ws.receive_json()
         r = ws.receive_json()
@@ -420,6 +519,6 @@ def test_praising_song_does_not_offer_play_tool(tmp_path):
 def test_same_song_not_restarted(tmp_path):
     state = CharacterState(posture="dancing", current_action="hiphop", music_playing=True,
                            track={"title": "Better Now", "artist": "Post Malone", "license": "x"})
-    llm = FakeLLM([tool_call("play_music", query="Better Now"), reply_json("Đang phát bài đó mà", "happy", "hiphop")])
+    llm = FakeLLM([tool_call("play_music", query="Better Now"), reply_json("Đang phát bài đó mà", "hiphop")])
     r = respond(music_brain(tmp_path, llm), "bật bài Better Now", state)
-    assert r.reply.commands == [] and r.reply.action == "hiphop"  # không bật lại, vẫn nhảy theo nhạc đang phát
+    assert r.reply.commands == [] and r.reply.action is None  # không bật lại, vẫn nhảy theo nhạc đang phát

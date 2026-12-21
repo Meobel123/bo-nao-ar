@@ -1,7 +1,7 @@
 """Hợp đồng giao tiếp với Unity: đọc contract.json và định nghĩa khuôn các tin.
 
 Mọi tin gửi xuống Unity phải được dựng bằng các model ở đây, để không bao giờ
-lọt ra cảm xúc, hành động, trạng thái hay lệnh nằm ngoài contract.json.
+lọt ra hành động, trạng thái hay lệnh nằm ngoài contract.json.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     TypeAdapter,
     ValidationError,
     field_validator,
@@ -29,8 +30,8 @@ def load_contract(path: Path = CONTRACT_PATH) -> dict[str, Any]:
 
 
 CONTRACT = load_contract()
-EMOTIONS: frozenset[str] = frozenset(CONTRACT["emotions"])
-ACTIONS: frozenset[str] = frozenset(CONTRACT["actions"])
+# Hành động server được gửi. Loại "auto" (think) do Unity tự làm khi nhận status.
+ACTIONS: frozenset[str] = frozenset(n for n, a in CONTRACT["actions"].items() if a["kind"] != "auto")
 COMMANDS: frozenset[str] = frozenset(CONTRACT["commands"])
 STATUS_STATES: frozenset[str] = frozenset(CONTRACT["status_states"])
 ERROR_CODES: frozenset[str] = frozenset(CONTRACT["error_codes"])
@@ -113,6 +114,11 @@ class _Outgoing(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class Follow(_Outgoing):
+    cmd: Literal["follow"] = "follow"
+    enabled: StrictBool
+
+
 class PlayMusic(_Outgoing):
     cmd: Literal["play_music"] = "play_music"
     title: str = Field(min_length=1)
@@ -130,7 +136,7 @@ class SetVolume(_Outgoing):
     level: float = Field(ge=0, le=1)
 
 
-Command = Annotated[Union[PlayMusic, StopMusic, SetVolume], Field(discriminator="cmd")]
+Command = Annotated[Union[Follow, PlayMusic, StopMusic, SetVolume], Field(discriminator="cmd")]
 
 
 class Status(_Outgoing):
@@ -148,8 +154,8 @@ class Reply(_Outgoing):
     type: Literal["reply"] = "reply"
     id: str = Field(min_length=1)
     text: str = Field(min_length=1, max_length=REPLY_MAX_CHARS)
-    emotion: str
-    action: str
+    # Bỏ trống nghĩa là không đổi gì (đang ngồi, đang nhảy thì giữ nguyên); khi đó trường này không được gửi.
+    action: str | None = None
     commands: list[Command] = Field(default_factory=list)
     # Tùy chọn: địa chỉ file giọng đọc (wav). Không có thì Unity chỉ hiện phụ đề, và trường này không được gửi.
     voice_url: str | None = Field(default=None, pattern=r"^https?://")
@@ -162,15 +168,10 @@ class Reply(_Outgoing):
         kw.setdefault("exclude_none", True)
         return super().model_dump_json(**kw)
 
-    @field_validator("emotion")
-    @classmethod
-    def _emotion_in_contract(cls, v: str) -> str:
-        return _check_in(v, EMOTIONS, "Cảm xúc")
-
     @field_validator("action")
     @classmethod
-    def _action_in_contract(cls, v: str) -> str:
-        return _check_in(v, ACTIONS, "Hành động")
+    def _action_in_contract(cls, v: str | None) -> str | None:
+        return None if v is None else _check_in(v, ACTIONS, "Hành động")
 
 
 class Error(_Outgoing):

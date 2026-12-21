@@ -49,12 +49,12 @@ def expect_status(ws, msg_id):
     assert status == {"type": "status", "id": msg_id, "state": "thinking"}
 
 
-def expect_turn(ws, msg_id, text="Chào bạn nha!", emotion="happy", action="idle", commands=None):
+def expect_turn(ws, msg_id, text="Chào bạn nha!", action=None, commands=None):
     """Một lượt đúng hợp đồng: status thinking rồi reply, cùng id."""
     expect_status(ws, msg_id)
     assert ws.receive_json() == {
         "type": "reply", "id": msg_id, "text": text,
-        "emotion": emotion, "action": action, "commands": commands or [],
+        **({"action": action} if action else {}), "commands": commands or [],
     }
 
 
@@ -83,9 +83,9 @@ def test_user_text_gets_status_then_llm_reply_with_same_id(ws):
 
 
 def test_reply_uses_llm_output(ws, llm):
-    llm.outputs = [reply_json("Mình ngồi đây nhé.", "neutral", "sit")]
+    llm.outputs = [reply_json("Mình ngồi đây nhé.", "sit")]
     say(ws, "t-001", text="ngồi xuống đi")
-    expect_turn(ws, "t-001", "Mình ngồi đây nhé.", "neutral", "sit")
+    expect_turn(ws, "t-001", "Mình ngồi đây nhé.", "sit")
 
 
 def test_history_is_sent_on_next_turn(ws, llm):
@@ -108,18 +108,18 @@ def test_status_arrives_fast_even_if_llm_is_slow(ws, llm):
 
 BAD_OUTPUTS = [
     # (các đầu ra của LLM giả trong một lượt, mong đợi gửi sang Unity)
-    (["{json hỏng", reply_json("Thử lại được rồi")], ("Thử lại được rồi", "happy", "idle")),  # JSON hỏng → thử lại 1 lần
-    (reply_json("Ồ thế à", "excited", "idle"), ("Ồ thế à", "neutral", "idle")),  # cảm xúc lạ
-    (reply_json("Ừ", "happy", "moonwalk"), ("Ừ", "happy", "idle")),  # hành động lạ
+    (["{json hỏng", reply_json("Thử lại được rồi")], ("Thử lại được rồi", None)),  # JSON hỏng → thử lại 1 lần
+    (reply_json("Ồ thế à", "think", emotion="excited"), ("Ồ thế à", None)),  # think, emotion: không còn được gửi
+    (reply_json("Ừ", "moonwalk"), ("Ừ", None)),  # hành động lạ
     (
         reply_json("Bạn xem ở https://tin.vn/abc nhé. " + "Mình kể thêm cho bạn nghe chuyện dài lắm " * 8),
-        ("Bạn xem ở nhé.", "happy", "idle"),
+        ("Bạn xem ở nhé.", None),
     ),  # text quá dài, có địa chỉ web
     (
-        reply_json("Mình mở cửa nhé", "happy", "idle", commands=[{"cmd": "unlock_door"}, {"cmd": "set_volume", "level": 9}]),
-        ("Mình mở cửa nhé", "happy", "idle"),
+        reply_json("Mình mở cửa nhé", "idle", commands=[{"cmd": "unlock_door"}, {"cmd": "set_volume", "level": 9}]),
+        ("Mình mở cửa nhé", None),
     ),  # lệnh không có trong hợp đồng, lệnh sai giá trị
-    ('{"text": "Thiếu hai trường"}', ("Thiếu hai trường", "neutral", "idle")),  # thiếu trường
+    ('{"text": "Thiếu hai trường"}', ("Thiếu hai trường", None)),  # không có action: giữ nguyên
 ]
 
 
@@ -134,7 +134,8 @@ def test_sequence_of_bad_outputs_never_reaches_unity(ws, llm):
         (Reply if out["type"] == "reply" else Error).model_validate(out)
         assert out["id"] == msg_id
         assert out["type"] == "reply"
-        assert (out["text"], out["emotion"], out["action"]) == expected
+        assert (out["text"], out.get("action")) == expected
+        assert "emotion" not in out
         assert out["commands"] == []
     assert llm.outputs == []  # đã dùng hết: đúng 1 lần thử lại cho JSON hỏng
 
@@ -266,15 +267,15 @@ def test_unknown_fields_in_user_text_are_ignored(ws):
 # ----- Rớt mạng: giữ phiên khoảng 5 phút -----
 
 def test_reconnect_keeps_history_and_state(client, llm):
-    llm.outputs = [reply_json("Ngồi nè", "neutral", "sit")]
+    llm.outputs = [reply_json("Ngồi nè", "sit")]
     with client.websocket_connect("/ws") as a:
         say(a, "t-1", text="Mình tên Lan, ngồi xuống đi")
-        expect_turn(a, "t-1", "Ngồi nè", "neutral", "sit")
+        expect_turn(a, "t-1", "Ngồi nè", "sit")
     with client.websocket_connect("/ws") as b:
-        llm.outputs = [reply_json("Bạn là Lan", "happy", "idle")]
+        llm.outputs = [reply_json("Bạn là Lan", "idle")]
         say(b, "t-2", text="mình tên gì")
         # Vẫn nhớ đang ngồi: idle không có lý do bị giữ thành sit.
-        expect_turn(b, "t-2", "Bạn là Lan", "happy", "sit")
+        expect_turn(b, "t-2", "Bạn là Lan")  # vẫn ngồi: không gửi action
     assert llm.calls[-1]["messages"][0].text == "Mình tên Lan, ngồi xuống đi"
 
 
@@ -304,17 +305,17 @@ def test_sessions_are_separate_per_ip():
 # ----- Nhật ký từng lượt -----
 
 def test_turn_log_has_required_fields(ws, llm):
-    llm.outputs = ["{hỏng", reply_json("Ok nè", "excited", "idle")]
+    llm.outputs = ["{hỏng", reply_json("Ok nè", "fly")]
     say(ws, "t-log", text="câu thử log")
-    expect_turn(ws, "t-log", "Ok nè", "neutral", "idle")
+    expect_turn(ws, "t-log", "Ok nè")
     rec = last_turn_record()
     assert rec["id"] == "t-log"
     assert rec["received"] == "câu thử log"
     assert rec["tools"] == []
-    assert [c["raw"] for c in rec["llm_calls"]] == ["{hỏng", reply_json("Ok nè", "excited", "idle")]
+    assert [c["raw"] for c in rec["llm_calls"]] == ["{hỏng", reply_json("Ok nè", "fly")]
     assert "gate_error" in rec["llm_calls"][0]
-    assert rec["fixes"] and "excited" in rec["fixes"][0]
-    assert rec["sent"]["text"] == "Ok nè" and rec["sent"]["emotion"] == "neutral"
+    assert rec["fixes"] and "fly" in rec["fixes"][0]
+    assert rec["sent"]["text"] == "Ok nè" and "action" not in rec["sent"]
     assert rec["outcome"] == "reply"
     for k in ("status_ms", "llm_ms", "total_ms"):
         assert k in rec["timings"]
@@ -331,7 +332,7 @@ def test_turn_log_records_errors(ws, llm):
 
 def test_log_conversation_off_hides_content(ws, llm):
     app.state.brain.log_conversation = False
-    llm.outputs = [reply_json("Bí mật của bạn an toàn", "happy", "fly")]
+    llm.outputs = [reply_json("Bí mật của bạn an toàn", "fly")]
     say(ws, "t-priv", text="đây là chuyện riêng tư")
     expect_status(ws, "t-priv")
     ws.receive_json()

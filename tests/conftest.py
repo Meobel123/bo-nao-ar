@@ -27,8 +27,9 @@ from bo_nao.brain import Brain  # noqa: E402
 from bo_nao.llm import ChatMessage, LLMClient, LLMError, LLMResult, ToolCall  # noqa: E402
 
 
-def reply_json(text="Chào bạn nha!", emotion="happy", action="idle", **extra) -> str:
-    return json.dumps({"text": text, "emotion": emotion, "action": action, **extra}, ensure_ascii=False)
+def reply_json(text="Chào bạn nha!", action=None, **extra) -> str:
+    """Đầu ra giả của LLM. Không có action: nhân vật giữ nguyên việc đang làm."""
+    return json.dumps({"text": text, **({"action": action} if action else {}), **extra}, ensure_ascii=False)
 
 
 def tool_call(name="get_weather", **args) -> LLMResult:

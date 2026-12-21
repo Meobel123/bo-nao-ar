@@ -9,13 +9,13 @@ from bo_nao.contract import (
     ACTIONS,
     COMMANDS,
     CONTRACT,
-    EMOTIONS,
     ERROR_CODES,
     STATUS_STATES,
     Error,
     Interrupt,
     MusicEnded,
     Ping,
+    Follow,
     PlayMusic,
     Reply,
     SetVolume,
@@ -27,34 +27,35 @@ from bo_nao.contract import (
 
 # ----- contract.json khớp bảng trong đặc tả -----
 
-def test_emotions_match_spec():
-    assert EMOTIONS == {"neutral", "happy", "sad", "angry", "surprised", "shy"}
+def test_no_emotions_in_v3():
+    assert "emotions" not in CONTRACT and CONTRACT["version"] == "0.4.0"
 
 
 def test_actions_match_spec():
     assert ACTIONS == {
-        "idle", "think", "laugh", "sad", "sit",
+        "idle", "walk", "laugh", "happy", "sad", "waving", "sit",
         "dance_graceful", "dance_rumba", "dance_passion", "hiphop",
     }
 
 
 def test_action_kinds_match_spec():
     kinds = {name: a["kind"] for name, a in CONTRACT["actions"].items()}
-    assert kinds["idle"] == "idle"
-    assert {kinds[a] for a in ("think", "laugh", "sad")} == {"once"}
-    assert kinds["sit"] == "hold"
+    assert kinds["idle"] == "idle" and kinds["sit"] == "hold"
+    assert kinds["think"] == "auto"  # Unity tự làm, server không gửi
+    assert {kinds[a] for a in ("walk", "laugh", "happy", "sad", "waving")} == {"once"}
     assert {kinds[a] for a in ("dance_graceful", "dance_rumba", "dance_passion", "hiphop")} == {"loop"}
 
 
 def test_commands_match_spec():
-    assert COMMANDS == {"play_music", "stop_music", "set_volume"}
+    assert COMMANDS == {"follow", "play_music", "stop_music", "set_volume"}
+    assert CONTRACT["commands"]["follow"]["fields"] == ["enabled"]
     assert CONTRACT["commands"]["play_music"]["fields"] == ["title", "artist", "url", "license"]
     assert CONTRACT["commands"]["stop_music"]["fields"] == []
     assert CONTRACT["commands"]["set_volume"]["ranges"]["level"] == [0, 1]
 
 
 def test_command_models_cover_contract():
-    model_cmds = {m.model_fields["cmd"].default for m in (PlayMusic, StopMusic, SetVolume)}
+    model_cmds = {m.model_fields["cmd"].default for m in (Follow, PlayMusic, StopMusic, SetVolume)}
     assert model_cmds == COMMANDS
 
 
@@ -114,16 +115,23 @@ def test_malformed_incoming_returns_none(raw):
 # ----- Tin từ server gửi xuống -----
 
 def test_reply_serializes_like_contract_example():
-    r = Reply(id="t-001", text="Chào bạn", emotion="happy", action="idle")
+    r = Reply(id="t-001", text="Chào bạn", action="idle")
     assert json.loads(r.model_dump_json()) == {
-        "type": "reply", "id": "t-001", "text": "Chào bạn",
-        "emotion": "happy", "action": "idle", "commands": [],
+        "type": "reply", "id": "t-001", "text": "Chào bạn", "action": "idle", "commands": [],
+    }
+
+
+def test_reply_without_action_omits_the_field():
+    r = Reply(id="t-004", text="Được, mình đi theo bạn nhé.", commands=[{"cmd": "follow", "enabled": True}])
+    assert json.loads(r.model_dump_json()) == {
+        "type": "reply", "id": "t-004", "text": "Được, mình đi theo bạn nhé.",
+        "commands": [{"cmd": "follow", "enabled": True}],
     }
 
 
 def test_reply_with_play_music_command():
     r = Reply(
-        id="t-002", text="Bật nhạc nhé", emotion="happy", action="dance_graceful",
+        id="t-002", text="Bật nhạc nhé", action="dance_graceful",
         commands=[{"cmd": "play_music", "title": "A", "artist": "B", "url": "https://x", "license": "CC BY"}],
     )
     assert json.loads(r.model_dump_json())["commands"][0]["cmd"] == "play_music"
@@ -132,8 +140,11 @@ def test_reply_with_play_music_command():
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"emotion": "excited"},
+        {"emotion": "happy"},
         {"action": "fly"},
+        {"action": "think"},
+        {"commands": [{"cmd": "follow"}]},
+        {"commands": [{"cmd": "follow", "enabled": "yes"}]},
         {"text": ""},
         {"text": "a" * 201},
         {"commands": [{"cmd": "open_door"}]},
@@ -144,7 +155,7 @@ def test_reply_with_play_music_command():
     ],
 )
 def test_reply_rejects_values_outside_contract(kwargs):
-    base = {"id": "t-1", "text": "ok", "emotion": "neutral", "action": "idle"}
+    base = {"id": "t-1", "text": "ok", "action": "idle"}
     with pytest.raises(ValidationError):
         Reply(**{**base, **kwargs})
 

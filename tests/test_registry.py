@@ -53,7 +53,7 @@ def env(tmp_path=None):
 def test_current_tools_found_automatically(tmp_path):
     assert {"weather", "search", "music", "forget"} <= set(tool_modules())
     names = [t.name for t in make_tools(env(tmp_path))]
-    assert sorted(names) == sorted(["get_weather", "web_search", "play_music", "stop_music", "set_volume", "forget_memory"])
+    assert sorted(names) == sorted(["follow", "get_weather", "web_search", "play_music", "stop_music", "set_volume", "forget_memory"])
     assert "forget_memory" not in [t.name for t in make_tools(env())]  # không có bộ nhớ dài hạn thì không có công cụ quên
 
 

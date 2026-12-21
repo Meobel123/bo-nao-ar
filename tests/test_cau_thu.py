@@ -34,17 +34,17 @@ def test_run_all_each_question_starts_with_empty_memory(make_brain):
 
 
 def test_ask_records_retry_fixes_and_errors(make_brain):
-    llm = FakeLLM(["{hỏng", reply_json("Ok", "excited", "idle"), LLMError("rate_limited", "hết hạn mức")])
+    llm = FakeLLM(["{hỏng", reply_json("Ok", "idle"), LLMError("rate_limited", "hết hạn mức")])
     brain = make_brain(llm)
     q = load_questions(DEFAULT_FILE)[0]
     r1 = asyncio.run(ask(brain, q))
-    assert r1.attempts == 2 and r1.emotion == "neutral" and r1.fixes
+    assert r1.attempts == 2 and r1.fixes
     r2 = asyncio.run(ask(brain, q))
     assert r2.error.startswith("rate_limited") and r2.text == ""
 
 
 def test_report_is_readable_table(make_brain):
-    llm = FakeLLM([reply_json("Chào bạn", "happy", "laugh"), LLMError("offline", "x")])
+    llm = FakeLLM([reply_json("Chào bạn", "laugh"), LLMError("offline", "x")])
     qs = load_questions(DEFAULT_FILE)[:2]
     qs[0].text = "Chào | bạn"
     results = asyncio.run(run_all(make_brain(llm), qs, 0, show=lambda *_: None))
@@ -52,9 +52,9 @@ def test_report_is_readable_table(make_brain):
     assert "Mô hình: mo-hinh-thu" in md
     # Câu lỗi mạng không tính là JSON hỏng.
     assert "Trả lời được: 1/2" in md and "JSON hợp lệ ngay lần đầu: 1/1 câu có phản hồi" in md
-    assert "| Câu hỏi | Câu trả lời | Cảm xúc | Hành động | Thời gian |" in md
+    assert "| Câu hỏi | Câu trả lời | Hành động | Thời gian |" in md
     assert "Chào / bạn" in md  # dấu | trong câu không làm vỡ bảng
-    assert "| happy | laugh |" in md
+    assert "| laugh |" in md
     assert "**LỖI** offline" in md
 
 
@@ -89,7 +89,7 @@ def test_broken_json_then_fixed_is_not_first_try(make_brain):
 
 def res(seconds, error="", tin=1000, tout=100, think=0, text="Chào"):
     q = Question("g", f"câu {seconds}")
-    return Result(q, seconds, "" if error else text, "" if error else "happy", "" if error else "idle",
+    return Result(q, seconds, "" if error else text, "" if error else "idle",
                   error=error, attempts=0 if error and not error.startswith("bad") else 1,
                   tokens_in=tin, tokens_out=tout, tokens_thinking=think)
 
@@ -111,7 +111,7 @@ def test_comparison_table_has_every_model_and_side_by_side_answers():
     md = render_comparison([a, b, c], datetime(2026, 12, 15, 9, 0), {"mo-hinh-a": {"vao": 1, "ra": 1}})
     assert "| mo-hinh-a | 2/2 | 2/2 |" in md and "| mo-hinh-b | 1/2 | 1/1 |" in md
     assert "mo-hinh-sai | **không chạy được**: bad_response: 404" in md
-    assert "Chào A (happy/idle, 1.0 giây)" in md and "**LỖI** llm_timeout" in md and "Vui B" in md
+    assert "Chào A (idle, 1.0 giây)" in md and "**LỖI** llm_timeout" in md and "Vui B" in md
     assert "chưa có giá" in md  # mô hình b không có giá
 
 

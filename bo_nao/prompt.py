@@ -1,6 +1,6 @@
 """Ghép lời nhắc hệ thống theo đúng thứ tự 5 phần trong bản giao việc:
 
-1. Tính cách (persona.yaml)  2. Cảm xúc và hành động hợp lệ (contract.json)
+1. Tính cách (persona.yaml)  2. Hành động hợp lệ và quy tắc chọn (contract.json)
 3. Ngày giờ và múi giờ  4. Ký ức liên quan  5. Công cụ được gọi
 Tóm tắt phần đầu cuộc trò chuyện (nếu có) nối sau cùng.
 """
@@ -30,7 +30,7 @@ def _persona_section(p: dict[str, Any]) -> str:
         lines.append("Quy tắc bắt buộc:")
         lines += [f"- {r}" for r in p["rules"]]
     if p.get("examples"):
-        lines.append("Ví dụ hỏi đáp mẫu (bắt chước giọng và cách chọn cảm xúc, hành động):")
+        lines.append("Ví dụ hỏi đáp mẫu (bắt chước giọng và cách chọn hành động):")
         for ex in p["examples"]:
             lines.append(f"Người dùng: {ex['user']}")
             lines.append(f"Trả lời: {dumps(ex['reply'])}")
@@ -38,12 +38,18 @@ def _persona_section(p: dict[str, Any]) -> str:
 
 
 def _contract_section(contract: dict[str, Any]) -> str:
-    lines = ["Mỗi lượt trả về đúng một đối tượng JSON gồm text, emotion, action.", "emotion là một trong:"]
-    lines += [f"- {k}: {v}" for k, v in contract["emotions"].items()]
-    lines.append("action là một trong:")
-    kinds = {"idle": "đứng yên", "once": "một lần", "hold": "giữ nguyên tới khi về idle", "loop": "lặp tới khi về idle"}
+    lines = [
+        "Mỗi lượt trả về đúng một đối tượng JSON gồm text, và action nếu cần.",
+        "Không có lý do đổi động tác thì bỏ trống action: nhân vật giữ nguyên việc đang làm (đứng, ngồi, nhảy).",
+        "action là một trong:",
+    ]
+    kinds = {"idle": "về đứng yên", "once": "một lần rồi tự về đứng yên", "hold": "giữ nguyên tới khi về idle",
+             "loop": "lặp tới khi về idle"}
     for k, a in contract["actions"].items():
+        if a["kind"] == "auto":  # Unity tự làm, LLM không chọn
+            continue
         lines.append(f"- {k} ({kinds.get(a['kind'], a['kind'])}): {a['use_when']}")
+    lines.append("Đang ngồi hoặc đang nhảy thì bỏ trống action, trừ khi người dùng bảo đổi.")
     lines.append(f"text dài 1 đến 3 câu, không quá {contract['limits']['reply_max_chars']} ký tự.")
     return "\n".join(lines)
 
@@ -63,7 +69,8 @@ NOT_YET = {
 COMMANDS_RULE = "Lệnh (nhạc, thiết bị) chỉ được tạo bằng công cụ, không tự viết trong câu trả lời."
 
 
-def tools_section(hints: list[str], now_playing: str = "", tool_names: set[str] | frozenset[str] = frozenset()) -> str:
+def tools_section(hints: list[str], now_playing: str = "", tool_names: set[str] | frozenset[str] = frozenset(),
+                  posture: str = "") -> str:
     """Phần 5 của lời nhắc: mô tả các công cụ được gọi và quy tắc chung."""
     if not hints:
         return "(Hiện chưa có công cụ nào. Nếu người dùng hỏi thời tiết, tin tức, bật nhạc hay điều khiển đồ vật, hãy nói thật là việc đó mình chưa làm được, đừng bịa.)"
@@ -79,6 +86,8 @@ def tools_section(hints: list[str], now_playing: str = "", tool_names: set[str] 
     lines.append(COMMANDS_RULE)
     if now_playing:
         lines.append(f"Trạng thái nhạc lúc này: {now_playing}")
+    if posture:
+        lines.append(f"Trạng thái của bạn lúc này: {posture}")
     return "\n".join(lines)
 
 
@@ -93,7 +102,7 @@ def build_system_prompt(
 ) -> str:
     sections = [
         ("1. Tính cách", _persona_section(persona)),
-        ("2. Cảm xúc và hành động hợp lệ", _contract_section(contract)),
+        ("2. Hành động hợp lệ", _contract_section(contract)),
         ("3. Ngày giờ hiện tại", _time_section(now, tz_name)),
         ("4. Ký ức về người dùng", memories or "(Chưa có ký ức nào.)"),
         ("5. Công cụ", tools or tools_section([])),
@@ -109,9 +118,12 @@ def reply_schema(contract: dict[str, Any]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "text": {"type": "string", "description": "Câu nhân vật nói, 1 đến 3 câu."},
-            "emotion": {"type": "string", "enum": list(contract["emotions"])},
-            "action": {"type": "string", "enum": list(contract["actions"])},
+            "action": {
+                "type": "string",
+                "enum": [k for k, a in contract["actions"].items() if a["kind"] != "auto"],
+                "description": "Bỏ trống nếu không có lý do đổi động tác.",
+            },
         },
-        "required": ["text", "emotion", "action"],
-        "propertyOrdering": ["text", "emotion", "action"],
+        "required": ["text"],
+        "propertyOrdering": ["text", "action"],
     }

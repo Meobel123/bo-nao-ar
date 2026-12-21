@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from bo_nao import config
-from bo_nao.contract import ACTIONS, CONTRACT, EMOTIONS
+from bo_nao.contract import ACTIONS, CONTRACT
 from bo_nao.gate import BadOutput
 from bo_nao.llm import LLMError
 from bo_nao.memory import ShortTermMemory
@@ -30,11 +30,12 @@ def test_persona_examples_valid_and_cover_crisis():
     assert 6 <= len(examples) <= 10
     for ex in examples:
         r = ex["reply"]
-        assert r["emotion"] in EMOTIONS and r["action"] in ACTIONS
+        assert "emotion" not in r and r.get("action") in ACTIONS | {None}
         assert 0 < len(r["text"]) <= 200
     crisis = [ex for ex in examples if "không muốn sống" in ex["user"]]
     assert crisis and "hỗ trợ" in crisis[0]["reply"]["text"]
-    assert len({ex["reply"]["emotion"] for ex in examples}) >= 4
+    used = {ex["reply"].get("action") for ex in examples}
+    assert {"waving", "happy", "laugh", "sad", "sit", "walk", None} <= used
 
 
 def test_persona_is_short():
@@ -46,7 +47,7 @@ def test_persona_is_short():
 
 def test_system_prompt_has_five_parts_in_order():
     s = build_system_prompt(config.persona(), CONTRACT, NOW, "Asia/Ho_Chi_Minh")
-    heads = ["# 1. Tính cách", "# 2. Cảm xúc và hành động hợp lệ", "# 3. Ngày giờ hiện tại",
+    heads = ["# 1. Tính cách", "# 2. Hành động hợp lệ", "# 3. Ngày giờ hiện tại",
              "# 4. Ký ức về người dùng", "# 5. Công cụ"]
     positions = [s.index(h) for h in heads]
     assert positions == sorted(positions)
@@ -58,7 +59,7 @@ def test_system_prompt_contents():
     s = build_system_prompt(p, CONTRACT, NOW, "Asia/Ho_Chi_Minh")
     assert p["name"] in s
     assert all(r in s for r in p["rules"])
-    assert all(e in s for e in EMOTIONS) and all(a in s for a in ACTIONS)
+    assert all(a in s for a in ACTIONS) and "- think" not in s and "emotion" not in s
     assert "20:05, Chủ Nhật ngày 13 tháng 12 năm 2026" in s
     assert "Asia/Ho_Chi_Minh" in s
     assert "Chưa có ký ức" in s and "chưa có công cụ" in s.lower()
@@ -71,9 +72,9 @@ def test_summary_goes_after_the_five_parts():
 
 def test_reply_schema_enums_come_from_contract():
     sch = reply_schema(CONTRACT)
-    assert set(sch["properties"]["emotion"]["enum"]) == EMOTIONS
+    assert "emotion" not in sch["properties"]
     assert set(sch["properties"]["action"]["enum"]) == ACTIONS
-    assert sch["required"] == ["text", "emotion", "action"]
+    assert sch["required"] == ["text"]
 
 
 # ----- Bộ nhớ ngắn hạn -----

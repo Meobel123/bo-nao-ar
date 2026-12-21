@@ -12,7 +12,7 @@ from bo_nao.llm import ChatMessage, GeminiClient, LLMError, make_llm_client
 SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 
 
-def ok_response(text='{"text": "Chào", "emotion": "happy", "action": "idle"}'):
+def ok_response(text='{"text": "Chào", "action": "idle"}'):
     return httpx.Response(
         200,
         json={

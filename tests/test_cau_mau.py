@@ -88,7 +88,7 @@ def test_template_keeps_sitting():
     state = CharacterState()
     state.apply("sit", [])
     r, _ = ask(FakeLLM([tool_call(days=1), LLMError("timeout", "chậm")]), state=state)
-    assert r.reply.action == "sit"
+    assert r.reply.action is None  # giữ nguyên đang ngồi
 
 
 # ----- Lấy thời tiết sẵn trong lúc chờ LLM -----
@@ -163,7 +163,7 @@ def test_play_music_template_still_plays_and_dances(tmp_path):
     r, _ = play(tmp_path, "bật bài Mưa Hồng đi", tool_call("play_music", query="Mưa Hồng"))
     assert r.reply.text == "Mình bật bài Mưa Hồng của Trịnh Công Sơn cho bạn nghe nha."
     assert [c["cmd"] for c in r.reply.commands] == ["play_music"]
-    assert r.reply.action in DANCES and r.reply.emotion == "happy"
+    assert r.reply.action in DANCES
 
 
 def test_play_music_template_without_artist():
@@ -175,7 +175,7 @@ def test_play_music_not_found_template_is_honest(tmp_path):
     r, _ = play(tmp_path, "bật nhạc bài xyz", tool_call("play_music", query="xyzxyz"),
                 handler=lambda req: httpx.Response(500))
     assert "chưa bật được" in r.reply.text and r.reply.commands == []
-    assert r.reply.action == "idle" and r.reply.emotion == "neutral"
+    assert r.reply.action is None
 
 
 def test_stop_and_volume_templates(tmp_path):

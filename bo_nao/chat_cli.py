@@ -1,7 +1,7 @@
 """Trò chuyện với bộ não bằng dòng lệnh, không cần Unity.
 
 Nối vào server đang chạy qua WebSocket, đúng như Unity, gõ chữ vào và xem
-text, emotion, action, commands mà server trả về. Dùng để thử nhanh và để
+text, action, commands mà server trả về. Dùng để thử nhanh và để
 chỉnh tính cách (config/persona.yaml) mà không cần mở điện thoại.
 
 Cách chạy (server phải đang chạy ở một cửa sổ khác: uv run python -m bo_nao):
@@ -64,7 +64,7 @@ def format_message(m: dict[str, Any], raw: bool = False) -> str:
             lines.append("  (server tự gửi, không phải trả lời câu nào)")
         lines += [
             f"Mây: {m.get('text')}",
-            f"  cảm xúc: {m.get('emotion')}   hành động: {m.get('action')}",
+            f"  hành động: {m.get('action') or '(giữ nguyên)'}",
         ]
         for c in m.get("commands") or []:
             args = {k: v for k, v in c.items() if k != "cmd"}

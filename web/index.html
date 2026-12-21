@@ -72,12 +72,8 @@
   </div>
 </footer>
 <script>
-const EMOTIONS = {
-  neutral: "😐 Bình thường", happy: "😊 Vui", sad: "😢 Buồn",
-  angry: "😠 Bực", surprised: "😮 Bất ngờ", shy: "😳 Ngại",
-};
 const ACTIONS = {
-  idle: "🧍 Đứng yên", think: "🤔 Suy nghĩ", laugh: "😆 Cười", sad: "😞 Buồn bã",
+  idle: "🧍 Đứng yên", walk: "🚶 Đi lại gần", laugh: "😆 Cười lớn", happy: "😊 Vui", waving: "👋 Vẫy tay", sad: "😞 Buồn bã",
   sit: "🪑 Ngồi", dance_graceful: "💃 Nhảy uyển chuyển", dance_rumba: "💃 Nhảy rumba",
   dance_passion: "🔥 Nhảy sôi nổi", hiphop: "🕺 Nhảy hiphop",
 };
@@ -129,7 +125,7 @@ function showIncoming(raw) {
   const who = `Server · ${m.type || "?"}` + (m.id ? ` · id ${m.id}` : "");
   if (m.type === "reply") {
     const parts = [el("div", "text", m.text),
-      tags([["", "Cảm xúc: " + label(EMOTIONS, m.emotion)], ["", "Hành động: " + label(ACTIONS, m.action)],
+      tags([["", "Hành động: " + (m.action ? label(ACTIONS, m.action) : "giữ nguyên")],
             ["", "Lệnh: " + ((m.commands || []).length ? m.commands.map(c => c.cmd).join(", ") : "không có")]]),
       json];
     add("", who, parts);

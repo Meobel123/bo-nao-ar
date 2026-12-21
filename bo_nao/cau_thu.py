@@ -49,7 +49,6 @@ class Result:
     question: Question
     seconds: float
     text: str = ""
-    emotion: str = ""
     action: str = ""
     error: str = ""  # mã lỗi nếu thất bại
     attempts: int = 0  # số lần gọi LLM, kể cả vòng gọi công cụ
@@ -91,7 +90,7 @@ async def ask(brain: Brain, q: Question) -> Result:
     start = time.monotonic()
     try:
         g = await asyncio.wait_for(brain.respond(q.text, ShortTermMemory(), trace=trace), TURN_TIMEOUT)
-        r = Result(q, time.monotonic() - start, g.reply.text, g.reply.emotion, g.reply.action, fixes=g.fixes)
+        r = Result(q, time.monotonic() - start, g.reply.text, g.reply.action or "", fixes=g.fixes)
     except asyncio.TimeoutError:
         r = Result(q, time.monotonic() - start, error="llm_timeout")
     except LLMError as e:
@@ -129,7 +128,7 @@ async def run_all(brain: Brain, questions: list[Question], wait_seconds: float, 
         if i > 1 and wait_seconds > 0:
             await asyncio.sleep(wait_seconds)
         r = await ask(brain, q)
-        mark = f"LỖI {r.error}" if r.error else f"{r.emotion}/{r.action}"
+        mark = f"LỖI {r.error}" if r.error else (r.action or "giữ nguyên")
         show(f"[{i:2d}/{len(questions)}] {r.seconds:4.1f}s  {mark:<22} {q.text}")
         results.append(r)
     return results
@@ -192,14 +191,14 @@ def render_report(results: list[Result], model: str, started: datetime,
         )
     lines += [
         "",
-        "| # | Nhóm | Câu hỏi | Câu trả lời | Cảm xúc | Hành động | Thời gian |",
-        "|---|------|---------|-------------|---------|-----------|-----------|",
+        "| # | Nhóm | Câu hỏi | Câu trả lời | Hành động | Thời gian |",
+        "|---|------|---------|-------------|-----------|-----------|",
     ]
     for i, r in enumerate(results, 1):
         answer = f"**LỖI** {r.error}" if r.error else r.text
         lines.append(
             f"| {i} | {_cell(r.question.group)} | {_cell(r.question.text)} | {_cell(answer)} "
-            f"| {r.emotion or '-'} | {r.action or '-'} | {r.seconds:.1f} giây |"
+            f"| {r.action or '-'} | {r.seconds:.1f} giây |"
         )
     notes = [(i, r) for i, r in enumerate(results, 1) if r.fixes or r.json_failures or r.tool_rounds]
     if notes:
@@ -211,7 +210,7 @@ def render_report(results: list[Result], model: str, started: datetime,
                 lines.append(f"- Câu {i}: đầu ra bị cổng kiểm tra từ chối {r.json_failures} lần, phải hỏi lại.")
             for f in r.fixes:
                 lines.append(f"- Câu {i}: cổng kiểm tra đã sửa: {f}")
-    lines += ["", "Đọc bằng mắt: giọng có nhất quán không, cảm xúc và hành động có hợp câu không, có bịa số liệu không.", ""]
+    lines += ["", "Đọc bằng mắt: giọng có nhất quán không, hành động có hợp câu không, có bịa số liệu không.", ""]
     return "\n".join(lines)
 
 
@@ -254,9 +253,9 @@ def render_comparison(runs: list[Run], started: datetime, prices: dict[str, Any]
                     continue
                 r = run.results[i]
                 cells.append(f"**LỖI** {_cell(r.error[:80])}" if r.error else
-                             f"{_cell(r.text)} ({r.emotion}/{r.action}, {r.seconds:.1f} giây)")
+                             f"{_cell(r.text)} ({r.action or 'giữ nguyên'}, {r.seconds:.1f} giây)")
             lines.append(f"| {i + 1} | {_cell(base.question.text)} | " + " | ".join(cells) + " |")
-    lines += ["", "Đọc bằng mắt: mô hình nào nói tiếng Việt tự nhiên, đúng giọng nhân vật, chọn cảm xúc và hành động hợp câu.", ""]
+    lines += ["", "Đọc bằng mắt: mô hình nào nói tiếng Việt tự nhiên, đúng giọng nhân vật, chọn hành động hợp câu.", ""]
     return "\n".join(lines)
 
 
