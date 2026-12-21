@@ -201,6 +201,8 @@ music:
     jazz: [jazz]
     cổ điển: [classical]
     piano: [piano]
+  # Mục nào ở trên là thể loại: người dùng nêu thì bài phải đúng thể loại đó ("jazz thư giãn" không ra lofi).
+  genre_moods: [hip hop, rap, rock, jazz, cổ điển]
   # Thể loại → điệu nhảy, theo bản giao việc V3 (một trong dance_graceful, dance_rumba, dance_passion, hiphop).
   # Bài có nhiều thể loại: "pop" xét sau cùng. Không khớp thể loại nào thì chọn ngẫu nhiên.
   dance_by_genre:

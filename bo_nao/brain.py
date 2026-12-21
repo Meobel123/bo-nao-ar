@@ -289,6 +289,7 @@ class Brain:
         tool_rounds = 0
         last_round: list[str] = []  # tên công cụ đã gọi ở vòng trước
         bad_outputs = 0
+        nudged = False  # đã nhắc LLM gọi công cụ chưa
         template_at = (time.monotonic() + TURN_TIMEOUT if deadline is None else deadline) - TEMPLATE_RESERVE_SECONDS
 
         def finish(gated: GateResult) -> GateResult:
@@ -415,6 +416,24 @@ class Brain:
                 continue
             finally:
                 call["gate_seconds"] = round(time.monotonic() - gate_start, 4)
+
+            # LLM nói suông ("để mình xem", "mình mở nhé") mà chưa gọi công cụ người dùng nhờ rõ ràng.
+            skipped = next((t for t in callable_now if tool_rounds == 0 and t.must_run(user_text)), None)
+            if skipped is not None and can_call and not nudged:
+                nudged = True
+                call["nudge"] = skipped.name
+                log.warning("LLM chưa gọi %s: nhắc gọi", skipped.name)
+                messages = messages + [
+                    ChatMessage("model", result.text[:1000]),
+                    ChatMessage("user", f"(Hệ thống: bạn chưa gọi công cụ {skipped.name} nên chưa có gì xảy ra. "
+                                        f"Hãy gọi {skipped.name} ngay cho câu: {user_text})"),
+                ]
+                continue
+            if skipped is not None:
+                msg = f"LLM không gọi {skipped.name} dù đã nhắc: thay bằng câu nói thật"
+                log.warning(msg)
+                gated.fixes.append(msg)
+                gated.reply.text = skipped.skipped_text
 
             # Công cụ lỗi mà câu trả lời vẫn có số: không để nhân vật bịa số liệu.
             ran = [t for t in tool_log if not t.get("refused")]

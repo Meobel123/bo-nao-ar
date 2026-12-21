@@ -216,6 +216,25 @@ def test_right_song_is_picked_even_when_listed_later(tmp_path, args):
     assert t.title == "RED LIGHT (feat. An)" and t.artist == "Egor Budennyy"
 
 
+@pytest.mark.parametrize("query, title", [
+    ("jazz thư giãn", "Jazz Êm"),  # lỗi thật ngày 2026-12-21: ra bài lofi hip hop
+    ("nhạc jazz", "Jazz Nhanh"), ("nhạc thư giãn", "Lofi"), ("rock buồn", None),
+])
+def test_named_genre_must_match(tmp_path, query, title):
+    f = finder(tmp_path, files=[], handler=results(
+        ("Lofi", "A", "hiphop", "relaxing"), ("Jazz Nhanh", "B", "jazz"), ("Jazz Êm", "C", "jazz", "lounge")))
+    t = run(f.find(query))
+    assert (t.title if t else None) == title
+
+
+def test_named_genre_must_match_in_own_library(tmp_path):
+    lib = make_library(tmp_path, {"A.mp3": {"ten": "A", "the_loai": ["pop"], "tam_trang": ["sôi động"]},
+                                  "B.mp3": {"ten": "B", "the_loai": ["rock"]}}, files=["A.mp3", "B.mp3"])
+    assert lib.find("rock sôi động", ["sôi động", "rock"], ["rock"]).title == "B"
+    assert lib.find("jazz sôi động", ["sôi động", "jazz"], ["jazz"]) is None
+    assert lib.find("sôi động", ["sôi động"]).title == "A"
+
+
 def test_artist_only_and_genre_words(tmp_path):
     f = finder(tmp_path, handler=results(("Red", "Crispy Man", "rock"), ("Low", "Egor Budennyy", "lofi")))
     assert run(f.find(artist="Egor Budennyy")).title == "Low"
@@ -369,7 +388,7 @@ def test_brain_play_adds_command_and_dance(tmp_path):
 def test_brain_drops_commands_llm_wrote_itself(tmp_path):
     fake = reply_json("Bật nè", "idle",
                       commands=[{"cmd": "play_music", "title": "A", "artist": "B", "url": "https://evil.example/x.mp3", "license": "CC"}])
-    r = respond(music_brain(tmp_path, FakeLLM([fake])), "bật nhạc", CharacterState())
+    r = respond(music_brain(tmp_path, FakeLLM([fake])), "nhạc hay quá", CharacterState())
     assert r.reply.commands == [] and any("tự viết" in f for f in r.fixes)
 
 

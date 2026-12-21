@@ -189,7 +189,9 @@ class LocalLibrary:
             )
         return out
 
-    def find(self, query: str, mood_words: list[str]) -> Track | None:
+    def find(self, query: str, mood_words: list[str], genres: list[str] | None = None) -> Track | None:
+        """genres: người dùng nêu thể loại thì bài tìm theo tâm trạng phải đúng thể loại đó."""
+        want_genres = {fold(g) for g in genres or []}
         tracks = self.tracks()
         if not tracks:
             return None
@@ -208,7 +210,10 @@ class LocalLibrary:
                 if hits == len(words):
                     score += 5 + hits
             track_moods = {fold(x) for x in t.moods} | {fold(g) for g in t.genres}
-            if mood_words and any(fold(m) in track_moods for m in mood_words):
+            if want_genres:
+                if want_genres & track_moods:
+                    score += 3 + any(fold(m) in track_moods for m in mood_words)
+            elif mood_words and any(fold(m) in track_moods for m in mood_words):
                 score += 3
             if score > best_score:
                 best, best_score = t, score
@@ -291,10 +296,18 @@ class JamendoClient:
             raise results[0]
         return [t for r in ok for t in r]
 
-    async def find_by_tags(self, tags: list[str]) -> Track | None:
-        """Bài được nghe nhiều trong tháng, theo thẻ tâm trạng (không có thẻ: bài nào cũng được)."""
+    async def find_by_tags(self, tags: list[str], genres: list[str] | None = None) -> Track | None:
+        """Bài được nghe nhiều trong tháng, theo thẻ tâm trạng (không có thẻ: bài nào cũng được).
+        Có genres ("jazz thư giãn") thì bài phải đúng thể loại; tâm trạng chỉ để chọn trong số đó.
+        (fuzzytags của Jamendo là "có một trong các thẻ", nên không gộp thể loại với tâm trạng.)"""
         if not self._client_id:
             return None
+        if genres:
+            want = {fold(g) for g in genres}
+            found = [t for t in await self._fetch(order="popularity_month", fuzzytags=" ".join(genres))
+                     if want & {fold(g) for g in t.genres + t.moods}]
+            mood = {fold(t) for t in tags} - want
+            return next((t for t in found if mood & {fold(g) for g in t.genres + t.moods}), found[0] if found else None)
         search = {"fuzzytags": " ".join(tags)} if tags else {}  # dạng rock+pop trong tài liệu
         found = await self._fetch(order="popularity_month", **search)
         return found[0] if found else None
@@ -336,6 +349,7 @@ class MusicFinder:
         self.dance_by_genre: dict[str, list[str]] = {
             k: [fold(g) for g in v] for k, v in (cfg.get("dance_by_genre") or {}).items() if k in DANCES
         }
+        self.genre_moods = set(cfg.get("genre_moods") or [])
         self.local = local
         self.jamendo = jamendo
         self.rng = rng or random.Random()
@@ -364,12 +378,13 @@ class MusicFinder:
             # Tên bài cũng có thể chứa chữ "của": thử cả câu trước, rồi tới "bài … của …".
             whole = (strip_request(query), "")
             return await self._find_exact([whole, ("", split[1]) if fold(split[0]) in moods else split])
-        track = self.local.find(query, words)
+        genres = [t for w in words if w in self.genre_moods for t in self.moods[w]]
+        track = self.local.find(query, words, genres)
         if track:
             return track
         name = strip_request(query)
         if words or not name:
-            return await self.jamendo.find_by_tags(tags)
+            return await self.jamendo.find_by_tags(tags, genres)
         return await self.jamendo.match_words(name)
 
     async def _find_exact(self, wants: list[tuple[str, str]]) -> Track | None:
@@ -401,6 +416,15 @@ class MusicFinder:
 MUSIC_WORDS = r"nhạc|bài hát|bài khác|bài nữa|đổi bài|bật|mở|phát|nghe|playlist|music|song|play"
 
 
+# Bảo bật nhạc rõ ràng, động từ ở đầu câu. "Chơi bài" là đánh bài nên "chơi" phải đi với "nhạc".
+ASK_PLAY = re.compile(
+    r"^\W*(?:(?:mây|bạn|em|ơi|à|này|ok|okay|rồi|giờ|vậy|thì|hãy|làm ơn|giúp|mình|tôi|cho|muốn)\W+)*"
+    r"(?:(?:bật|mở|phát)\b.*\b(?:nhạc|bài)|(?:chơi|nghe)\b.*\b(?:nhạc|bài hát))\b",
+    re.I,
+)
+NOT_PLAY = re.compile(r"\b(?:đừng|không|gì|nào|sao|thích|to lên|to hơn|to ra|nhỏ|lớn|âm lượng|volume|tắt|dừng|ngừng)\b", re.I)
+
+
 class PlayMusicTool(Tool):
     name = "play_music"
     description = "Bật nhạc theo tên bài, nghệ sĩ hoặc tâm trạng"
@@ -428,8 +452,13 @@ class PlayMusicTool(Tool):
         "rồi gợi ý nghe nhạc theo tâm trạng."
     )
 
+    skipped_text = "Mình chưa bật được nhạc, bạn nói lại tên bài hoặc tâm trạng muốn nghe giúp mình nhé."
+
     def __init__(self, finder: MusicFinder):
         self.finder = finder
+
+    def must_run(self, user_text: str) -> bool:
+        return bool(ASK_PLAY.search(user_text)) and not NOT_PLAY.search(user_text)
 
     async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
         turn = turn or TurnContext()

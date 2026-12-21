@@ -305,6 +305,16 @@ def guess_place(text: str) -> str | None:
     return None
 
 
+CARRY = r"(?:mang|đem|cầm|đội|che)(?: theo)? (?:ô(?! tô)|dù|nón(?! bảo hiểm)|mũ(?! bảo hiểm))"
+# Hỏi thời tiết rõ ràng: bắt buộc phải xem số liệu thật.
+ASK_WEATHER = re.compile(
+    r"\b(?:thời tiết\b.*\b(?:thế nào|ra sao|sao|không|gì|bao nhiêu)|trời (?:thế nào|ra sao)|(?:mưa|nắng) (?:không|hông|ko)|"
+    rf"(?:nên|có cần|cần)\b.*\b{CARRY}|{CARRY}\b.*\b(?:không|hông|ko))\b",
+    re.I,
+)
+NOT_NOW = re.compile(r"\b(?:thích|hôm qua|hôm trước|hồi)\b", re.I)
+
+
 class WeatherTool(Tool):
     # Khai báo đúng như bản giao việc.
     name = "get_weather"
@@ -323,7 +333,7 @@ class WeatherTool(Tool):
         r"\b(thời tiết|thoi tiet|(?<!bầu )(?<!mặt )(?<!chân )trời(?! ơi| đất)|mưa|nắng|(?<!nước )nóng(?! tính| lòng)|"
         r"(?<!tủ )(?<!máy )(?<!ngăn )lạnh(?! lùng)|rét|oi bức|nồm|"
         r"nhiệt độ|độ C|bão|giông|dông|sấm|gió|sương|độ ẩm|nhiều mây|có mây|"
-        r"mang ô|cầm ô|mang dù|cầm dù|áo mưa|áo khoác|"
+        rf"{CARRY}|áo mưa|áo khoác|"
         r"weather|rain|sunny|temperature|hot|cold)\b",
         re.I,
     )
@@ -389,6 +399,11 @@ class WeatherTool(Tool):
             return {"loi": "Lấy thời tiết quá lâu. Hãy nói thật là chưa lấy được, tuyệt đối không đoán số liệu."}
         summary["_cached"] = cached  # chỉ để ghi log, được bỏ trước khi đưa cho LLM
         return summary
+
+    skipped_text = "Mình chưa xem được thời tiết, bạn hỏi lại giúp mình nhé."
+
+    def must_run(self, user_text: str) -> bool:
+        return bool(ASK_WEATHER.search(user_text)) and not NOT_NOW.search(user_text) and self.template_fits(user_text)
 
     def template_fits(self, user_text: str) -> bool:
         # "Vì sao trời mưa?", "làm sao để…" là hỏi kiến thức, đọc số liệu hôm nay là lạc đề.

@@ -90,6 +90,14 @@ class Tool(ABC):
         """Lệnh chắc chắn phải có khi người dùng bảo thẳng mà LLM quên gọi công cụ (chỉ nói suông). Mặc định: không có."""
         return []
 
+    # Câu nói thật khi must_run mà LLM nhắc rồi vẫn không gọi công cụ.
+    skipped_text: str = ""
+
+    def must_run(self, user_text: str) -> bool:
+        """Người dùng nhờ rõ ràng nên bắt buộc phải gọi công cụ. LLM chỉ nói suông ("để mình xem") thì server nhắc một lần.
+        Chỉ nhận câu chắc chắn: nhận nhầm sẽ tốn thêm một lần hỏi LLM."""
+        return False
+
     def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
         """Câu trả lời theo mẫu từ kết quả vừa lấy, dùng khi LLM không kịp viết câu trả lời.
         result có trường "loi" thì câu mẫu phải nói thật là chưa làm được. None: không có câu mẫu."""

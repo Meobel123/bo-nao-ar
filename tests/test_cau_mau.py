@@ -220,3 +220,48 @@ def test_weather_offered_only_for_weather(text, asks):
 ])
 def test_music_tools_match_whole_words(text, volume, stop):
     assert SetVolumeTool().wanted(text) is volume and StopMusicTool().wanted(text) is stop
+
+
+# ----- Lỗi thật ngày 2026-12-21: AI hứa suông mà không gọi công cụ -----
+
+def test_promise_without_tool_is_nudged_once():
+    """"Để mình xem thời tiết đã nhé" rồi thôi: server nhắc, AI xem thật."""
+    llm = FakeLLM([reply_json("Để mình xem thời tiết đã nhé."), tool_call(days=2), reply_json("Mai có mưa, mang dù nha.")])
+    trace = {}
+    r = asyncio.run(brain_with(llm, weather_tool()).respond("ngày mai nên đem dù hay đem nón ra đường", ShortTermMemory(), trace=trace))
+    assert r.reply.text == "Mai có mưa, mang dù nha."
+    assert [t["name"] for t in trace["tools"]] == ["get_weather"] and trace["llm_calls"][0]["nudge"] == "get_weather"
+
+
+def test_promise_twice_becomes_honest_reply():
+    llm = FakeLLM([reply_json("Để mình xem đã nhé."), reply_json("Mình đang xem nè.")])
+    r = asyncio.run(brain_with(llm, weather_tool()).respond("mai có mưa không", ShortTermMemory()))
+    assert "chưa xem được" in r.reply.text
+
+
+@pytest.mark.parametrize("text, must", [
+    ("ngay mai nên đem dù hay đem nón ra đường", True), ("vậy thời tiết ngày mai thế nào", True), ("mai có mưa không", True),
+    ("có cần mang ô không", True), ("tại sao nắng vàng mà trời lại xanh", False), ("bạn thích thời tiết thế nào", False),
+    ("hôm qua có mưa không", False), ("thời tiết đẹp ghê", False), ("mình quên mang dù rồi", False), ("mang ô tô đi rửa không", False),
+])
+def test_weather_must_run(text, must):
+    assert weather_tool().must_run(text) is must
+
+
+@pytest.mark.parametrize("text, must", [
+    ("chơi nhạc jazz thư giãn đi bạn", True), ("Mây ơi, bật nhạc đi", True), ("cho mình nghe nhạc nhẹ", True), ("mở bài Lạc Trôi", True),
+    ("chơi bài với mình đi", False), ("đừng bật nhạc", False), ("bạn thích nghe nhạc gì", False), ("mở nhạc nhỏ lại", False),
+    ("bài này hay ghê", False), ("hôm qua mình chơi nhạc với bạn bè", False),
+])
+def test_music_must_run(text, must):
+    assert PlayMusicTool(None).must_run(text) is must
+
+
+@pytest.mark.parametrize("text", ["ngay mai nên đem dù hay đem nón ra đường", "có nên đội mũ không"])
+def test_carry_words_offer_weather(text):
+    assert weather_tool().wanted(text)
+
+
+@pytest.mark.parametrize("text", ["mặc dù mệt nhưng vui", "mang ô tô đi rửa", "đội mũ bảo hiểm vào"])
+def test_similar_words_do_not_offer_weather(text):
+    assert not weather_tool().wanted(text)
