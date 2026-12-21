@@ -319,10 +319,12 @@ class WeatherTool(Tool):
     status_state = "checking_weather"
     triggers = re.compile(
         # Không dùng "mây" đứng riêng vì nhân vật tên Mây.
-        r"thời tiết|thoi tiet|trời|mưa|nắng|nóng|lạnh|rét|oi bức|nồm|"
+        # Khớp nguyên chữ, bỏ các cụm không nói về thời tiết: tủ lạnh, mặt trời, trời ơi, nước nóng…
+        r"\b(thời tiết|thoi tiet|(?<!bầu )(?<!mặt )(?<!chân )trời(?! ơi| đất)|mưa|nắng|(?<!nước )nóng(?! tính| lòng)|"
+        r"(?<!tủ )(?<!máy )(?<!ngăn )lạnh(?! lùng)|rét|oi bức|nồm|"
         r"nhiệt độ|độ C|bão|giông|dông|sấm|gió|sương|độ ẩm|nhiều mây|có mây|"
         r"mang ô|cầm ô|mang dù|cầm dù|áo mưa|áo khoác|"
-        r"weather|rain|sunny|temperature|hot\b|cold\b",
+        r"weather|rain|sunny|temperature|hot|cold)\b",
         re.I,
     )
 
@@ -387,6 +389,10 @@ class WeatherTool(Tool):
             return {"loi": "Lấy thời tiết quá lâu. Hãy nói thật là chưa lấy được, tuyệt đối không đoán số liệu."}
         summary["_cached"] = cached  # chỉ để ghi log, được bỏ trước khi đưa cho LLM
         return summary
+
+    def template_fits(self, user_text: str) -> bool:
+        # "Vì sao trời mưa?", "làm sao để…" là hỏi kiến thức, đọc số liệu hôm nay là lạc đề.
+        return not re.search(r"\b(vì sao|tại sao|làm sao|sao lại|là gì|như thế nào mà|nghĩa là)\b", user_text, re.I)
 
     def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
         try:

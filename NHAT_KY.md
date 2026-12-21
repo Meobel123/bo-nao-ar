@@ -2,7 +2,7 @@
 
 ## Trạng thái hiện tại
 
-- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.0** (2026-12-21). Code và test xong, `uv run pytest`: 667 passed. **Chưa thử với app Unity.** Cần báo chủ dự án bản 0.4.0 và kéo code mới về máy Windows cùng lúc với bản Unity V3.
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.0** (2026-12-21). Code và test xong, `uv run pytest`: 688 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -212,3 +212,8 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
   - **Lỗi thật tìm ra khi thử với Gemini:** "Đi theo mình đi" thì AI nói "mình đi cùng bạn đây" nhưng không gọi công cụ. Đã sửa: câu bảo thẳng thì server tự thêm lệnh `follow`.
   - **Thử thật:** hội thoại 15 lượt (ngồi, nhạc, đi theo) với cấu hình như server, 13 lượt trả lời đúng ý, 2 lượt lỗi do Google quá tải (buổi tối, lỗi 503 cả hai mô hình). Bộ 20 câu chạy bằng `gemini-3.5-flash-lite` vì mô hình chính đang quá tải. Sau khi hỏi lại các câu lỗi mạng: 18/20 câu có trả lời, JSON đúng ngay lần đầu cả 18, hành động hợp câu; 2 câu còn lại vẫn gặp lỗi 503.
   - Bước tiếp theo: thử với app Unity bản V3; chạy lại bộ 20 câu với mô hình chính vào ban ngày.
+- 2026-12-21 (22 giờ): **Chủ dự án thử bản 0.4.0 với Unity, server trên máy Windows của người dùng (qua Tailscale).** Báo lỗi: có câu chỉ có chữ, không có file âm thanh. Nguyên nhân từ `logs/turns.jsonl`: đọc giọng bị cắt ở mốc 5 giây (3 lượt `tts_ms` = 5000; hai lượt có giọng mất 4,3 và 2,0 giây), dù lượt còn dư giờ. Đã sửa, **chưa thử trên Windows**:
+  - Chờ đọc giọng tối đa 9 giây (`reply_voice_timeout_seconds`), vẫn trong 15 giây của lượt; câu mẫu chừa 6,5 giây (trước là 4).
+  - Câu hết giờ khi còn chờ trong hàng thì không đọc nữa, để không làm chậm câu sau.
+  - **Trả lời lạc đề:** "bỏ con voi vào tủ lạnh" ra thời tiết (từ khóa "lạnh", Gemini quá tải nên dùng câu mẫu); "hôm nay mình buồn" bị đưa công cụ chỉnh âm lượng (chữ "ồn" trong "buồn"). Từ khóa giờ khớp nguyên chữ; câu hỏi kiến thức thì không dùng câu mẫu thời tiết.
+  - Còn lại: 4 trên 10 lượt báo lỗi vì cả hai mô hình Gemini quá tải (503) hoặc quá giờ. Chưa rõ vì sao đọc trong server chậm hơn lúc đo riêng (1,5 giây câu 84 chữ cái): kiểm tra cắm sạc, chạy lại `giong do`.

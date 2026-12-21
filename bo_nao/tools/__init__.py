@@ -95,6 +95,10 @@ class Tool(ABC):
         result có trường "loi" thì câu mẫu phải nói thật là chưa làm được. None: không có câu mẫu."""
         return None
 
+    def template_fits(self, user_text: str) -> bool:
+        """Câu mẫu có trả lời đúng câu hỏi không. AI đôi khi gọi nhầm công cụ; khi đó thà báo lỗi còn hơn trả lời lạc đề."""
+        return True
+
     def failed(self, result: dict[str, Any]) -> bool:
         return "loi" in result
 

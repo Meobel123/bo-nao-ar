@@ -310,7 +310,7 @@ async def make_voice_url(app_state: Any, text: str, base_url: str, deadline: flo
     cfg = voice_cfg()
     if voice is None or voice.tts is None or files is None or not base_url or not cfg.get("reply_voice", True):
         return None
-    budget = min(float(cfg.get("reply_voice_timeout_seconds", 5)), deadline - time.monotonic() - 0.2)
+    budget = min(float(cfg.get("reply_voice_timeout_seconds", 9)), deadline - time.monotonic() - 0.2)
     if budget < 0.3:
         log.warning("Không còn thời gian tạo giọng đọc, gửi reply không có voice_url")
         return None

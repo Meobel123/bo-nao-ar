@@ -516,11 +516,19 @@ class VoiceService:
         if not text:
             raise VoiceError("bad_text", "Không có chữ để đọc.")
 
+        gave_up = threading.Event()
+
         def run() -> bytes:
             with self._tts_lock:
+                if gave_up.is_set():  # hết giờ khi còn đang chờ câu trước: đọc nữa chỉ làm chậm câu sau
+                    return b""
                 return self.tts.synthesize(text)
 
-        return await asyncio.to_thread(run)
+        try:
+            return await asyncio.to_thread(run)
+        except asyncio.CancelledError:
+            gave_up.set()
+            raise
 
 
 class VoiceFiles:

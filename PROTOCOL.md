@@ -92,7 +92,7 @@ Chi tiết:
 - commands là việc phụ Unity phải làm (xem bảng lệnh bên dưới). Có thể rỗng.
 - error luôn kèm một câu text nhân vật đọc được, để lỗi cũng không làm nhân vật im lặng.
 - **voice_url** (tùy chọn) là địa chỉ HTTP của file giọng đọc `reply.text` do server tạo (wav 16 bit mono; với giọng VieNeu là 48 kHz, tần số đọc trong phần đầu file). Unity tải và phát file đó khi diễn. Không có `voice_url` thì Unity chỉ hiện phụ đề; khi không có, trường này không được gửi (không gửi `null`).
-  - `voice_url` nằm ngay trong `reply` (chủ dự án chốt ngày 2026-12-14): server chờ tạo giọng xong (khoảng 0,5 đến 1,5 giây) rồi mới gửi `reply`. Tạo giọng lỗi hoặc quá 5 giây thì gửi `reply` không có `voice_url`.
+  - `voice_url` nằm ngay trong `reply` (chủ dự án chốt ngày 2026-12-14): server chờ tạo giọng xong (thường 0,5 đến 5 giây tùy máy và độ dài câu) rồi mới gửi `reply`. Tạo giọng lỗi hoặc quá 9 giây (không vượt mốc 15 giây của cả lượt) thì gửi `reply` không có `voice_url`.
   - Mọi `reply` đều có thể có `voice_url`, kể cả lượt gõ chữ (`user_text`) và tin server tự gửi sau `music_ended`. `error` không có.
   - Địa chỉ dùng địa chỉ mạng mà điện thoại đang nối vào (hoặc `music.public_base_url` nếu đặt). File giữ trên server 60 phút rồi tự xóa (`voice.reply_voice_keep_minutes`).
 

@@ -10,7 +10,7 @@ from bo_nao import brain as brain_mod
 from bo_nao.llm import LLMError
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import DANCES, CharacterState
-from bo_nao.tools.music import PlayMusicTool
+from bo_nao.tools.music import PlayMusicTool, SetVolumeTool, StopMusicTool
 from bo_nao.tools.weather import guess_place, template_text
 from tests.conftest import FakeLLM, reply_json, tool_call
 from tests.test_music import music_brain, respond
@@ -187,3 +187,29 @@ def test_stop_and_volume_templates(tmp_path):
     r, _ = play(tmp_path, "nhỏ tiếng xuống", tool_call("set_volume", level=0.4))
     assert r.reply.text == "Mình chỉnh âm lượng thành 40 phần trăm rồi nha."
     assert r.reply.commands == [{"cmd": "set_volume", "level": 0.4}]
+
+
+# ----- Lỗi thật ngày 2026-12-21: trả lời lạc đề khi Gemini quá tải -----
+
+@pytest.mark.parametrize("text", ["làm sao để bỏ một con voi vào tủ lạnh", "vì sao trời mưa", "Mưa là gì?"])
+def test_weather_template_never_answers_knowledge_question(text):
+    """AI gọi nhầm công cụ thời tiết rồi quá tải: báo lỗi, không đọc thời tiết."""
+    brain = brain_with(FakeLLM([tool_call(days=1), LLMError("bad_response", "quá tải", 503)]), weather_tool())
+    with pytest.raises(LLMError):
+        asyncio.run(brain.respond(text, ShortTermMemory()))
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("bỏ con voi vào tủ lạnh", False), ("trời ơi mệt quá", False), ("mặt trời to cỡ nào", False), ("sếp mình nóng tính", False),
+    ("hôm nay trời thế nào", True), ("có lạnh không", True), ("mai mưa không", True), ("Hà Nội nóng không", True), ("mang áo mưa không?", True),
+])
+def test_weather_offered_only_for_weather(text, asks):
+    assert weather_tool().wanted(text) is asks
+
+
+@pytest.mark.parametrize("text, volume, stop", [
+    ("hôm nay mình buồn", False, False), ("mình thầm thích bạn ấy", False, False), ("đi xem phim không", False, False),
+    ("ồn quá", True, False), ("nhỏ nhạc xuống chút", True, True), ("im đi", False, True), ("cho to lên", True, False),
+])
+def test_music_tools_match_whole_words(text, volume, stop):
+    assert SetVolumeTool().wanted(text) is volume and StopMusicTool().wanted(text) is stop

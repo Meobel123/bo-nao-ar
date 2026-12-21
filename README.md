@@ -92,7 +92,7 @@ Làm trong **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter). Chép 
 
 **Không nói mà nhân vật vẫn trả lời, hoặc nói nhỏ mà không nghe được?** Trên máy có card NVIDIA, server chỉ nghe đoạn có tiếng người. Chỉnh `vad_threshold` trong `config/settings.yaml`: tăng (ví dụ 0.5) nếu còn bịa câu từ tiếng ồn, giảm (ví dụ 0.2) nếu hay bỏ sót người nói nhỏ. Câu bịa hay gặp thì thêm vào danh sách `hallucinations`, dấu `*` thay cho chữ bất kỳ.
 
-**Câu trả lời theo mẫu:** khi đã lấy được thời tiết, hoặc đã bật, tắt nhạc, chỉnh âm lượng xong mà Gemini chậm hoặc lỗi, server tự nói câu có sẵn, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C…" hay "Mình bật bài … cho bạn nghe nha", và chừa 4 giây để tạo giọng đọc. Những lượt đó có `"template": true` trong `logs/turns.jsonl`. Gemini chậm ngay từ lần gọi đầu thì vẫn báo lỗi.
+**Câu trả lời theo mẫu:** khi đã lấy được thời tiết, hoặc đã bật, tắt nhạc, chỉnh âm lượng xong mà Gemini chậm hoặc lỗi, server tự nói câu có sẵn, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C…" hay "Mình bật bài … cho bạn nghe nha", và chừa 6,5 giây để tạo giọng đọc. Những lượt đó có `"template": true` trong `logs/turns.jsonl`. Gemini chậm ngay từ lần gọi đầu thì vẫn báo lỗi.
 
 **Giọng đọc chậm?** Tắt server rồi chạy `uv run python -m bo_nao.giong do` (khoảng 2 phút). Lệnh thử bản thường, bản nén với vài số luồng CPU và in dòng `NHANH NHẤT`; điền hai giá trị đó vào `precision` và `threads` của mục `vieneu` trong `config/settings.yaml`.
 

@@ -480,7 +480,7 @@ class StopMusicTool(Tool):
     parameters = {"type": "object", "properties": {}}
     status_state = None
     controls = True
-    triggers = re.compile(r"tắt|dừng|ngừng|thôi|stop|đủ rồi|im |im$|tạm dừng|pause|" + MUSIC_WORDS, re.I)
+    triggers = re.compile(r"\b(tắt|dừng|ngừng|thôi|stop|đủ rồi|im|tạm dừng|pause)\b|" + MUSIC_WORDS, re.I)
     prompt_hint = "stop_music: gọi khi người dùng bảo dừng, tắt nhạc. Nhân vật sẽ thôi nhảy."
 
     async def run(self, args: dict[str, Any], turn: TurnContext | None = None) -> dict[str, Any]:
@@ -504,7 +504,8 @@ class SetVolumeTool(Tool):
     }
     status_state = None
     controls = True
-    triggers = re.compile(r"âm lượng|nhỏ|to lên|to hơn|to ra|lớn|vặn|tiếng|volume|ồn|ầm", re.I)
+    # Khớp nguyên chữ: "buồn" có chứa "ồn" (lỗi thật ngày 2026-12-21).
+    triggers = re.compile(r"\b(âm lượng|nhỏ|to lên|to hơn|to ra|lớn|vặn|tiếng|volume|ồn|ầm)\b", re.I)
     prompt_hint = (
         "set_volume: gọi khi người dùng bảo chỉnh to nhỏ. level từ 0 đến 1. "
         "Người dùng chỉ nói 'nhỏ xuống' hay 'to lên' thì giảm hoặc tăng khoảng 0.2 so với âm lượng hiện tại."

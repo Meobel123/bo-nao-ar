@@ -104,7 +104,8 @@ voice:
   # Gắn voice_url (file giọng đọc wav) vào mỗi reply gửi Unity. Chờ tạo giọng tối đa bấy nhiêu giây;
   # quá giờ hoặc lỗi thì gửi reply không có voice_url (Unity chỉ hiện phụ đề).
   reply_voice: true
-  reply_voice_timeout_seconds: 5
+  # Luôn dừng trước mốc 15 giây của cả lượt. Máy Windows có lúc đọc câu 110 chữ cái mất hơn 5 giây (2026-12-21).
+  reply_voice_timeout_seconds: 9
   # File giọng lưu ở data/giong/, tự xóa sau bấy nhiêu phút.
   reply_voice_keep_minutes: 60
   # Câu nhân vật nói khi không nghe rõ (im lặng, ồn) hoặc phần nghe đang tắt.

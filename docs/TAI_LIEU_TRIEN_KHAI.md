@@ -136,7 +136,7 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **FastAPI, uvicorn** | thư viện dựng server web (FastAPI) và chương trình chạy server đó (uvicorn) | cổng `/ws`, `/giong`, `/nhac` |
 | **pydantic** | thư viện kiểm tra dữ liệu đúng khuôn | kiểm từng tin JSON |
 | **httpx** | thư viện gọi các API trên mạng | gọi Gemini, Open-Meteo… |
-| **pytest** | công cụ chạy test tự động | 667 test |
+| **pytest** | công cụ chạy test tự động | 688 test |
 | **mutagen** | thư viện đọc thông tin trong file mp3 (tên bài, ca sĩ) | thư mục `nhac/` |
 | **Bất đồng bộ** (async) | cách viết code để làm nhiều việc cùng lúc: trong lúc chờ Gemini vẫn nhận được tin `interrupt` | toàn bộ server |
 | **Hàng chờ** (queue) | danh sách việc xếp lần lượt, làm xong việc trước mới tới việc sau | câu nói xếp hàng, trả lời theo thứ tự |
@@ -210,7 +210,7 @@ Ví dụ: "CC BY-NC-SA 3.0" nghĩa là được dùng nếu ghi tên tác giả,
 | Ghép với Unity | **Đã nối thông** với ứng dụng Unity của chủ dự án (19/12/2026) |
 | Lộ trình 9 mốc của bản giao việc | 7 mốc có code xong; mốc 2 chờ chủ dự án duyệt mô hình; mốc 8 (nhà thông minh) tạm hoãn |
 | Mã nguồn | khoảng 5.500 dòng Python trong `bo_nao/`, 5.000 dòng test |
-| Kiểm thử tự động | **667 test, qua hết**, chạy bằng một lệnh trong khoảng 16 giây, không tốn tiền API |
+| Kiểm thử tự động | **688 test, qua hết**, chạy bằng một lệnh trong khoảng 16 giây, không tốn tiền API |
 | Hệ máy chạy được | Windows có card NVIDIA (máy chạy chính) và Mac chip Apple |
 | Tốc độ (đo trên trang thử) | nghe giọng 0,6 đến 1,3 giây; đọc giọng 0,5 đến 1,7 giây; cả lượt nói 3,6 đến 13,3 giây tùy độ nhanh của Gemini |
 | Quyền riêng tư | nghe và đọc giọng chạy ngay trên máy chủ, giọng người dùng không gửi ra internet |
@@ -473,7 +473,7 @@ và ghi lại 3 việc đã sửa:
 
 ### 5.5 Câu trả lời theo mẫu (làm thêm)
 
-Câu hỏi cần công cụ phải gọi Gemini ít nhất hai lần nên dễ quá giờ. Nếu công cụ đã có kết quả mà còn **4 giây** là hết lượt, server không chờ Gemini nữa mà tự ghép câu từ số liệu thật, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C…". Áp dụng cho thời tiết, bật nhạc, tắt nhạc, chỉnh âm lượng. Câu mẫu chỉ ghép dữ liệu có sẵn, không đoán thêm. Unity vẫn nhận một `reply` bình thường, có cả giọng đọc.
+Câu hỏi cần công cụ phải gọi Gemini ít nhất hai lần nên dễ quá giờ. Nếu công cụ đã có kết quả mà còn **6,5 giây** là hết lượt, server không chờ Gemini nữa mà tự ghép câu từ số liệu thật, ví dụ "Hà Nội bây giờ mưa phùn nhẹ, 16 độ C…". Áp dụng cho thời tiết, bật nhạc, tắt nhạc, chỉnh âm lượng. Câu mẫu chỉ ghép dữ liệu có sẵn, không đoán thêm. Unity vẫn nhận một `reply` bình thường, có cả giọng đọc.
 
 ### 5.6 Trạng thái nhân vật (`state.py`)
 
@@ -601,7 +601,7 @@ Muốn điều khiển đèn, quạt qua Home Assistant chỉ cần thêm một 
 - **Bản nén int8 trên Windows** để nhanh hơn, cùng giọng. Có lệnh đo để chọn số luồng CPU nhanh nhất cho từng máy: `uv run python -m bo_nao.giong do`.
 - **Gửi giọng:**
   - server chờ đọc xong rồi gửi `reply` kèm `voice_url`, đúng như chủ dự án chốt;
-  - quá 5 giây hoặc lỗi thì gửi `reply` không có `voice_url`, Unity chỉ hiện phụ đề;
+  - quá 9 giây hoặc lỗi thì gửi `reply` không có `voice_url`, Unity chỉ hiện phụ đề;
   - file lưu ở `data/giong/`, tên ngẫu nhiên khó đoán, tự xóa sau 60 phút.
 - **Mỗi lúc chỉ chạy một việc nghe và một việc nói**, vì mô hình nặng; mô hình được nạp sẵn lúc server khởi động để câu đầu không chậm.
 
@@ -639,7 +639,7 @@ Mỗi `error` đều có câu tiếng Việt cho nhân vật đọc, ví dụ "M
 
 ## 10. Kiểm thử và chất lượng
 
-### 10.1 Kiểm thử tự động: 667 test
+### 10.1 Kiểm thử tự động: 688 test
 
 Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **công cụ giả** (trả kết quả định sẵn), nên không tốn tiền, không cần mạng và lần nào cũng cho cùng kết quả.
 
@@ -647,7 +647,7 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 |---|---|---|
 | Thời tiết | 84 | tìm địa điểm, mã WMO, viết số thành chữ, lưu tạm, thử lại, câu mẫu |
 | Nhạc | 92 | tìm bài trên máy và Jamendo, không bật nhầm bài, tâm trạng, điệu nhảy, giấy phép, lệnh |
-| Giọng nói | 39 + 19 + 19 + 10 | đọc wav và PCM, im lặng, câu bịa, chọn bộ nghe, giọng qua WebSocket, bản nén |
+| Giọng nói | 39 + 21 + 19 + 10 | đọc wav và PCM, im lặng, câu bịa, chọn bộ nghe, giọng qua WebSocket, bản nén |
 | Tra internet | 38 | rút gọn kết quả, chặn tên miền, đếm hạn mức, khóa lệnh |
 | Cổng kiểm tra | 79 | hơn 5 kiểu đầu ra xấu, làm sạch chữ, động tác không cắt ngang nhau |
 | Đi theo | 35 | bật, tắt, câu bảo thẳng, không nhầm câu kể chuyện, khóa sau khi tra cứu |
@@ -655,7 +655,7 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 | Hợp đồng | 41 | không giá trị lạ nào lọt ra ngoài `contract.json` |
 | Ký ức dài hạn | 36 | ghi, lọc, quên một chuyện, quên hết, câu phủ định |
 | Luồng công cụ | 32 | vòng gọi công cụ, giới hạn vòng, khóa sau khi tra cứu |
-| Câu mẫu | 23 | dùng câu mẫu đúng lúc, kịp có giọng đọc |
+| Câu mẫu | 42 | dùng câu mẫu đúng lúc, kịp có giọng đọc |
 | Mô hình dự phòng | 21 | đổi mô hình khi quá tải, hỏi song song sau 3 giây, nhớ 5 phút |
 | Lời nhắc, AI, nói chen, công cụ phụ | 16 + 16 + 8 + 10 + 7 + 5 | thứ tự 5 phần, dựng tin gửi Gemini, hủy lượt, bộ câu thử, `chat_cli`, cắm công cụ |
 
@@ -684,7 +684,7 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 |---|---|---|
 | Gửi `status` sau khi nhận câu | dưới 0,01 giây | chưa tổng hợp |
 | Nghe giọng thành chữ | 1,1 đến 1,3 giây | 0,6 đến 0,9 giây |
-| Đọc thành giọng | 0,5 đến 1,7 giây | 1,5 đến 1,7 giây (câu 84 chữ cái) |
+| Đọc thành giọng | 0,5 đến 1,7 giây | 1,5 đến 1,7 giây khi đo riêng (câu 84 chữ cái); trong server có lúc 2 đến hơn 5 giây |
 | Thả nút nói tới lúc có `reply` | 3,6 đến 6,1 giây | 3,9 đến 13,3 giây, trung vị 9,6 giây |
 | Gõ chữ tới lúc có `reply` | 1,8 đến 4,9 giây | chưa đo đủ |
 
@@ -723,7 +723,7 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 | `bo_nao/tools/` | công cụ: thời tiết, tra cứu, nhạc, đi theo, quên | có |
 | `config/` | `settings.yaml` (cài đặt chung), `persona.yaml` (tính cách), `location.yaml` (nơi mặc định) | có |
 | `contract.json`, `PROTOCOL.md` | hợp đồng với Unity | có |
-| `tests/` | 667 test và bộ 20 câu thử | có |
+| `tests/` | 688 test và bộ 20 câu thử | có |
 | `web/` | trang thử | có |
 | `docs/` | bản giao việc, báo cáo, tài liệu này | có |
 | `.env` | khóa API (bí mật) | **không** |
@@ -904,8 +904,8 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 - Nói: "Nhân vật nhớ những điều quan trọng sang ngày hôm sau, và khi người dùng bảo quên thì xóa thật trong dữ liệu chứ không chỉ giả vờ."
 
 **Slide 14. Kiểm thử và số liệu** (1 phút) · mục 10
-- Màn hình: số 667 thật to; bảng so hai mô hình; bảng thời gian.
-- Nói: "667 test tự động chạy trong khoảng 16 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
+- Màn hình: số 688 thật to; bảng so hai mô hình; bảng thời gian.
+- Nói: "688 test tự động chạy trong khoảng 16 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
 
 **Slide 15. Giao diện và ghép Unity** (1 phút) · mục 12.3, 13
 - Màn hình: 4–6 màn Figma tiêu biểu (05, 07, 08, 11, 14, 15); ảnh hoặc video app thật.
@@ -978,7 +978,7 @@ Chỉ khi bài đó có file trên máy chủ. Không có thì nhân vật nói 
 Mỗi công cụ là một file trong `bo_nao/tools/`, server tự nhận. Ví dụ điều khiển đèn quạt (mốc 8) đã có chỗ cắm sẵn, không phải sửa lõi.
 
 **Làm sao biết hệ thống chạy đúng?**
-667 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
+688 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
 
 **Sao chạy trên laptop mà không đưa lên đám mây?**
 Mô hình nghe giọng cần card đồ họa, thuê máy có card trên đám mây khá đắt. Laptop có card RTX 3050 đủ nhanh, lại giữ giọng người dùng ở trong máy. Code chạy được trên máy khác (Mac, Windows), nên chuyển sang máy chủ riêng khi cần.

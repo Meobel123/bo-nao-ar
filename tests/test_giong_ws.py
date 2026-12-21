@@ -5,6 +5,7 @@ Dùng bộ nghe, bộ đọc giả: không cần mô hình thật.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -18,7 +19,7 @@ from bo_nao import config
 from bo_nao.app import SessionStore, app
 from bo_nao.brain import Brain
 from bo_nao.contract import AUDIO, Reply, parse_incoming
-from bo_nao.giong import SAMPLE_RATE, SpeechToText, TextToSpeech, VoiceFiles, to_wav
+from bo_nao.giong import SAMPLE_RATE, SpeechToText, TextToSpeech, VoiceFiles, VoiceService, to_wav
 from tests.conftest import FakeLLM, reply_json
 from tests.test_giong import CFG, FakeSTT, FakeTTS, service
 
@@ -183,6 +184,36 @@ def test_slow_tts_is_skipped_after_timeout(setup, monkeypatch):
         t = time.monotonic()
         reply = ws.receive_json()
     assert "voice_url" not in reply and time.monotonic() - t < 1.4
+
+
+def test_abandoned_sentence_does_not_delay_the_next():
+    """Câu hết giờ khi còn chờ trong hàng thì không đọc nữa."""
+    class Slow(TextToSpeech):
+        said = []
+
+        def synthesize(self, text):
+            self.said.append(text)
+            time.sleep(0.3)
+            return b"wav"
+
+    tts = Slow()
+    voice = VoiceService(CFG, None, tts)
+
+    async def go():
+        first = asyncio.create_task(voice.speak("một"))
+        await asyncio.sleep(0.05)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(voice.speak("hai"), 0.05)
+        assert await voice.speak("ba") == b"wav"
+        await first
+
+    asyncio.run(go())
+    assert tts.said == ["một", "ba"]
+
+
+def test_voice_waits_long_enough_for_slow_windows_machine():
+    """Lỗi thật 2026-12-21: đọc câu 111 chữ cái mất hơn 5 giây nên mất giọng dù lượt còn dư giờ."""
+    assert config.settings()["voice"]["reply_voice_timeout_seconds"] >= 8
 
 
 def test_reply_voice_can_be_turned_off(setup, monkeypatch):
