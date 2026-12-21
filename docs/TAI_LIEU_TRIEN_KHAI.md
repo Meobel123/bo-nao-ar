@@ -2,9 +2,9 @@
 
 Tài liệu mô tả toàn bộ phần server ("bộ não") của dự án: làm gì, làm thế nào, dùng công nghệ gì, kiểm thử ra sao và còn gì phải làm. Dùng để báo cáo và làm nội dung slide thuyết trình (dàn slide, lời nói, kịch bản demo và hỏi đáp ở mục 16). Từ viết tắt và thuật ngữ được giải thích ngay ở phần "Đọc trước" bên dưới.
 
-- Cập nhật: 21/12/2026 (bản 3: theo bản giao việc V3, hợp đồng 0.4.0, sửa tìm nhạc).
+- Cập nhật: 21/12/2026 (bản 3: theo bản giao việc V3, hợp đồng 0.4.1, sửa tìm nhạc).
 - Kho mã: `Meobel123/bo-nao-ar`, nhánh `main`.
-- Tài liệu gốc của dự án: bản giao việc `docs/BAN_GIAO_VIEC_V3.pdf`, hợp đồng giao tiếp `PROTOCOL.md` và `contract.json` (bản 0.4.0), nhật ký `NHAT_KY.md`.
+- Tài liệu gốc của dự án: bản giao việc `docs/BAN_GIAO_VIEC_V3.pdf`, hợp đồng giao tiếp `PROTOCOL.md` và `contract.json` (bản 0.4.1), nhật ký `NHAT_KY.md`.
 - Tên nhân vật: server đang tạm gọi là **"Mây"** (`config/persona.yaml`), bản thiết kế giao diện gọi là **"Yori"**. Hai bên cần chốt một tên.
 
 **Mục lục**
@@ -82,7 +82,7 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **LAN, Wi-Fi** | Local Area Network | mạng nội bộ trong nhà, trong phòng | cách nối đơn giản nhất |
 | **Tailscale, VPN** | Virtual Private Network, mạng riêng ảo | tạo một mạng riêng an toàn giữa các máy ở xa nhau qua internet | nối laptop với điện thoại ở chỗ chủ dự án |
 | **Phiên** (session) | | một lần trò chuyện từ lúc nối tới lúc ngắt | giữ thêm 5 phút khi rớt mạng |
-| **Timeout**, hết giờ chờ | | giới hạn thời gian; quá thì bỏ, không chờ mãi | 15 giây cho cả lượt, 12 giây cho một lần gọi Gemini |
+| **Timeout**, hết giờ chờ | | giới hạn thời gian; quá thì bỏ, không chờ mãi | 20 giây cho cả lượt, 10 giây cho một lần gọi Gemini |
 | **Cache**, lưu tạm | | giữ kết quả vừa lấy để lần sau dùng lại ngay, khỏi hỏi lại | thời tiết 12 phút, tra cứu 10 phút |
 | **Prefetch**, lấy sẵn | | lấy dữ liệu trước khi chắc chắn cần, để tiết kiệm thời gian | lấy thời tiết trong lúc chờ AI quyết định |
 | **Hạn mức** (rate limit) | | số lần được gọi dịch vụ trong một phút, một ngày hay một tháng | Gemini miễn phí 15 lần/phút |
@@ -136,7 +136,7 @@ Phần này giải thích mọi từ chuyên môn và từ viết tắt có tron
 | **FastAPI, uvicorn** | thư viện dựng server web (FastAPI) và chương trình chạy server đó (uvicorn) | cổng `/ws`, `/giong`, `/nhac` |
 | **pydantic** | thư viện kiểm tra dữ liệu đúng khuôn | kiểm từng tin JSON |
 | **httpx** | thư viện gọi các API trên mạng | gọi Gemini, Open-Meteo… |
-| **pytest** | công cụ chạy test tự động | 688 test |
+| **pytest** | công cụ chạy test tự động | 693 test |
 | **mutagen** | thư viện đọc thông tin trong file mp3 (tên bài, ca sĩ) | thư mục `nhac/` |
 | **Bất đồng bộ** (async) | cách viết code để làm nhiều việc cùng lúc: trong lúc chờ Gemini vẫn nhận được tin `interrupt` | toàn bộ server |
 | **Hàng chờ** (queue) | danh sách việc xếp lần lượt, làm xong việc trước mới tới việc sau | câu nói xếp hàng, trả lời theo thứ tự |
@@ -210,7 +210,7 @@ Ví dụ: "CC BY-NC-SA 3.0" nghĩa là được dùng nếu ghi tên tác giả,
 | Ghép với Unity | **Đã nối thông** với ứng dụng Unity của chủ dự án (19/12/2026) |
 | Lộ trình 9 mốc của bản giao việc | 7 mốc có code xong; mốc 2 chờ chủ dự án duyệt mô hình; mốc 8 (nhà thông minh) tạm hoãn |
 | Mã nguồn | khoảng 5.500 dòng Python trong `bo_nao/`, 5.000 dòng test |
-| Kiểm thử tự động | **688 test, qua hết**, chạy bằng một lệnh trong khoảng 16 giây, không tốn tiền API |
+| Kiểm thử tự động | **693 test, qua hết**, chạy bằng một lệnh trong khoảng 16 giây, không tốn tiền API |
 | Hệ máy chạy được | Windows có card NVIDIA (máy chạy chính) và Mac chip Apple |
 | Tốc độ (đo trên trang thử) | nghe giọng 0,6 đến 1,3 giây; đọc giọng 0,5 đến 1,7 giây; cả lượt nói 3,6 đến 13,3 giây tùy độ nhanh của Gemini |
 | Quyền riêng tư | nghe và đọc giọng chạy ngay trên máy chủ, giọng người dùng không gửi ra internet |
@@ -283,7 +283,7 @@ Lượt gõ chữ đi y như vậy, chỉ bỏ phần âm thanh và `transcript`
 
 1. **Hợp đồng là luật.** Mọi tin gửi xuống Unity đều dựng bằng khuôn trong `bo_nao/contract.py`, đọc danh sách hành động, lệnh, mã lỗi từ `contract.json`. Server không thể gửi một giá trị lạ.
 2. **Không tin đầu ra của AI.** Mọi câu trả lời của Gemini đều qua cổng kiểm tra 6 bước rồi mới tới Unity.
-3. **Không để nhân vật im lặng.** Lỗi gì cũng có câu nói kèm theo; hết 15 giây chưa xong thì gửi lỗi `llm_timeout` có câu xin lỗi.
+3. **Không để nhân vật im lặng.** Lỗi gì cũng có câu nói kèm theo; hết 20 giây chưa xong thì gửi lỗi `llm_timeout` có câu xin lỗi.
 4. **Lệnh chỉ đến từ công cụ.** Lệnh phát nhạc, tắt nhạc, chỉnh âm lượng do code tạo, không do AI tự viết.
 5. **Cấu hình nằm ngoài code.** Tính cách, nơi mặc định, mô hình, thời gian chờ… đều nằm trong `config/` và `contract.json`; bí mật nằm trong `.env`.
 6. **Thêm công cụ không sửa lõi.** Đặt file mới vào `bo_nao/tools/` là server tự nhận.
@@ -315,7 +315,7 @@ Lượt gõ chữ đi y như vậy, chỉ bỏ phần âm thanh và `transcript`
 
 ---
 
-## 4. Hợp đồng giao tiếp với Unity (bản 0.4.0)
+## 4. Hợp đồng giao tiếp với Unity (bản 0.4.1)
 
 Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở `contract.json`, file dùng chung của hai bên. Mỗi lần đổi hợp đồng thì tăng số phiên bản và báo bên kia.
 
@@ -344,11 +344,11 @@ Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở 
 - **Hành động (11, server gửi):** idle (đứng yên); walk, laugh, happy, sad, waving (diễn một lần); sit (giữ nguyên); dance_graceful, dance_rumba, dance_passion, hiphop (lặp). Động tác `think` do Unity tự làm khi nhận `status`, server không gửi.
 - **Không có `action` nghĩa là giữ nguyên** việc đang làm. `idle` chỉ gửi khi cần đứng dậy, dừng nhảy hoặc dừng đi bộ. Các động tác không cắt ngang nhau: đang ngồi hay đang nhảy thì không chen vẫy tay, cười vào.
 - **Lệnh (4):** `play_music` (title, artist, url, license), `stop_music`, `set_volume` (level 0 đến 1), `follow` (enabled: bật, tắt đi theo).
-- **Mã lỗi (4):** `llm_timeout` (quá 15 giây), `rate_limited` (hết hạn mức), `offline` (máy chủ mất mạng), `bad_output` (AI trả sai khuôn hai lần).
+- **Mã lỗi (4):** `llm_timeout` (quá 20 giây), `rate_limited` (hết hạn mức), `offline` (máy chủ mất mạng), `bad_output` (AI trả sai khuôn hai lần).
 
 ### 4.4 Quy tắc thời gian và giới hạn
 
-- Gửi `status` trong **1 giây** sau khi nhận câu; quá **15 giây** chưa có câu trả lời thì gửi `error`.
+- Gửi `status` trong **1 giây** sau khi nhận câu; quá **20 giây** chưa có câu trả lời thì gửi `error`.
 - Câu trả lời ngắn, **không quá khoảng 200 ký tự**, vì còn phải đọc thành tiếng và hiện phụ đề.
 - Server nghe tối đa **30 giây** đầu của mỗi câu nói.
 - File giọng giữ trên server **60 phút**; rớt mạng rồi nối lại trong **5 phút** thì giữ nguyên cuộc trò chuyện.
@@ -361,6 +361,7 @@ Chi tiết đầy đủ ở `PROTOCOL.md`; danh sách giá trị hợp lệ ở 
 | 0.2.0 | 13/12/2026 | thêm mã lỗi `bad_output` |
 | 0.3.0 | 14/12/2026 | thêm giọng nói theo V2: `audio_start`, `audio_end`, `transcript`, `voice_url` |
 | 0.4.0 | 21/12/2026 | theo V3: bỏ `emotion`; `action` thành tùy chọn; thêm `walk`, `happy`, `waving`; thêm lệnh `follow`; đổi bảng điệu nhảy |
+| 0.4.1 | 21/12/2026 | thời gian chờ tối đa tăng từ 15 lên 20 giây (chủ dự án yêu cầu) |
 
 ### 4.6 Ví dụ thật: các tin của một lượt hỏi thời tiết bằng giọng nói
 
@@ -463,11 +464,12 @@ và ghi lại 3 việc đã sửa:
 ### 5.4 Gọi AI qua lớp `LLMClient`, hai mô hình cứu nhau (`llm.py`)
 
 - **Lớp `LLMClient`:** mọi lời gọi AI đi qua một lớp chung. Đổi mô hình chỉ cần sửa `config/settings.yaml`; đổi nhà cung cấp thì viết thêm một lớp con. Hiện có `GeminiClient`.
-- **Thiết lập Gemini:** mức suy nghĩ `minimal` (nhanh và rẻ nhất), tối đa 512 token đầu ra, mỗi lần gọi chờ tối đa 12 giây, lỗi 429 (gọi quá nhanh) thì chờ rồi thử lại tối đa 2 lần.
+- **Thiết lập Gemini:** mức suy nghĩ `minimal` (nhanh và rẻ nhất), tối đa 512 token đầu ra, mỗi lần gọi chờ tối đa 10 giây, lỗi 429 (gọi quá nhanh) thì chờ rồi thử lại tối đa 2 lần.
 - **Hai mô hình** (lớp `FallbackLLMClient`, làm thêm ngoài bản giao việc vì Gemini hay quá tải buổi tối):
   - mô hình chính báo hết lượt (429) hoặc quá tải (5xx) thì hỏi ngay mô hình kia;
   - sau **3 giây** mô hình chính chưa trả lời thì hỏi thêm mô hình kia mà không bỏ mô hình đầu; ai xong trước thì dùng, cái còn lại bị hủy;
   - mô hình dự phòng thắng thì **5 phút** tới hỏi nó trước;
+  - mô hình nào báo quá tải hoặc chờ quá lâu thì nghỉ 1 giây rồi **hỏi lại**, mỗi mô hình tối đa 3 lần, trong 12 giây đầu;
   - khóa sai hay mất mạng thì không đổi, vì đổi cũng không sửa được.
 - **Giới hạn:** cả hai mô hình đều của Google, nên khi Google quá tải thì có lúc hỏng cả hai. Đã đề xuất thêm nhà cung cấp thứ hai.
 
@@ -626,7 +628,7 @@ Lượt bị hủy không vào bộ nhớ, không đổi tư thế, không gửi
 | AI trả JSON hỏng | hỏi lại một lần kèm thông báo lỗi | `reply` bình thường nếu lần hai đúng |
 | Hỏng lần hai | dùng câu mẫu nếu có, không thì báo lỗi | `error` mã `bad_output` |
 | Gemini quá tải hoặc hết lượt | hỏi mô hình dự phòng; lỗi 429 thì chờ, thử lại 2 lần | `error` mã `rate_limited` nếu vẫn hỏng |
-| Quá 15 giây | hủy lượt | `error` mã `llm_timeout` |
+| Quá 20 giây | hủy lượt | `error` mã `llm_timeout` |
 | Máy chủ mất mạng ra ngoài | không đổi mô hình | `error` mã `offline` |
 | Công cụ lỗi (Open-Meteo, Tavily, Jamendo) | trả ghi chú lỗi cho AI | nhân vật nói thật là chưa làm được |
 | Tạo giọng lỗi hoặc chậm | bỏ giọng | `reply` không có `voice_url` |
@@ -639,7 +641,7 @@ Mỗi `error` đều có câu tiếng Việt cho nhân vật đọc, ví dụ "M
 
 ## 10. Kiểm thử và chất lượng
 
-### 10.1 Kiểm thử tự động: 688 test
+### 10.1 Kiểm thử tự động: 693 test
 
 Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **công cụ giả** (trả kết quả định sẵn), nên không tốn tiền, không cần mạng và lần nào cũng cho cùng kết quả.
 
@@ -651,12 +653,12 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 | Tra internet | 38 | rút gọn kết quả, chặn tên miền, đếm hạn mức, khóa lệnh |
 | Cổng kiểm tra | 79 | hơn 5 kiểu đầu ra xấu, làm sạch chữ, động tác không cắt ngang nhau |
 | Đi theo | 35 | bật, tắt, câu bảo thẳng, không nhầm câu kể chuyện, khóa sau khi tra cứu |
-| WebSocket | 37 | đúng thứ tự tin, luật 1 giây và 15 giây, tin sai khuôn, nối lại |
+| WebSocket | 37 | đúng thứ tự tin, luật 1 giây và 20 giây, tin sai khuôn, nối lại |
 | Hợp đồng | 41 | không giá trị lạ nào lọt ra ngoài `contract.json` |
 | Ký ức dài hạn | 36 | ghi, lọc, quên một chuyện, quên hết, câu phủ định |
 | Luồng công cụ | 32 | vòng gọi công cụ, giới hạn vòng, khóa sau khi tra cứu |
-| Câu mẫu | 42 | dùng câu mẫu đúng lúc, kịp có giọng đọc |
-| Mô hình dự phòng | 21 | đổi mô hình khi quá tải, hỏi song song sau 3 giây, nhớ 5 phút |
+| Câu mẫu | 43 | dùng câu mẫu đúng lúc, kịp có giọng đọc |
+| Mô hình dự phòng | 25 | đổi mô hình khi quá tải, hỏi song song sau 3 giây, nhớ 5 phút |
 | Lời nhắc, AI, nói chen, công cụ phụ | 16 + 16 + 8 + 10 + 7 + 5 | thứ tự 5 phần, dựng tin gửi Gemini, hủy lượt, bộ câu thử, `chat_cli`, cắm công cụ |
 
 ### 10.2 Bộ 20 câu thử với AI thật
@@ -723,7 +725,7 @@ Chạy bằng `uv run pytest`, khoảng 16 giây. Test dùng **AI giả** và **
 | `bo_nao/tools/` | công cụ: thời tiết, tra cứu, nhạc, đi theo, quên | có |
 | `config/` | `settings.yaml` (cài đặt chung), `persona.yaml` (tính cách), `location.yaml` (nơi mặc định) | có |
 | `contract.json`, `PROTOCOL.md` | hợp đồng với Unity | có |
-| `tests/` | 688 test và bộ 20 câu thử | có |
+| `tests/` | 693 test và bộ 20 câu thử | có |
 | `web/` | trang thử | có |
 | `docs/` | bản giao việc, báo cáo, tài liệu này | có |
 | `.env` | khóa API (bí mật) | **không** |
@@ -820,7 +822,7 @@ Thiết kế nằm trong file Figma "App Vợ ảo" của nhóm, theo ngôn ng�
 ## 15. Hạn chế và hướng phát triển
 
 **Còn hạn chế:**
-1. **Gemini chậm hoặc quá tải vào buổi tối,** có lượt quá 15 giây. Cả hai mô hình cùng của Google.
+1. **Gemini chậm hoặc quá tải vào buổi tối,** có lượt quá 20 giây. Cả hai mô hình cùng của Google.
 2. **Tính cách còn là bản tạm:** câu cho người đang buồn nặng còn chép y ví dụ, chuyện cười hơi nhạt.
 3. **Xoá hết trí nhớ bằng giọng nói chưa hỏi lại.**
 4. **Nhận lại phiên theo địa chỉ IP,** dễ nhầm khi nhiều máy cùng nối.
@@ -828,7 +830,7 @@ Thiết kế nằm trong file Figma "App Vợ ảo" của nhóm, theo ngôn ng�
 6. **Một bộ ký ức chung** cho mọi người dùng.
 7. **Chưa đo độ trễ trên điện thoại thật** (từ lúc thả nút tới lúc nghe tiếng đầu tiên).
 8. **Không có nhạc của hãng đĩa:** Jamendo chỉ có nhạc độc lập, bài nổi tiếng phải có file trong `nhac/` (mục 7.3).
-9. **Bản hợp đồng 0.4.0 chưa thử với app Unity,** mới thử trên máy với Gemini thật.
+9. **Bản hợp đồng 0.4 đang được chủ dự án thử với app Unity,** chưa nghiệm thu.
 
 **Hướng phát triển đề xuất:**
 
@@ -904,8 +906,8 @@ Mỗi slide gồm: nên đưa gì lên màn hình, nói gì (gợi ý, sửa the
 - Nói: "Nhân vật nhớ những điều quan trọng sang ngày hôm sau, và khi người dùng bảo quên thì xóa thật trong dữ liệu chứ không chỉ giả vờ."
 
 **Slide 14. Kiểm thử và số liệu** (1 phút) · mục 10
-- Màn hình: số 688 thật to; bảng so hai mô hình; bảng thời gian.
-- Nói: "688 test tự động chạy trong khoảng 16 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
+- Màn hình: số 693 thật to; bảng so hai mô hình; bảng thời gian.
+- Nói: "693 test tự động chạy trong khoảng 16 giây, không tốn tiền vì dùng AI giả. Bộ 20 câu thử với AI thật: 19 trên 20 câu trả lời được, JSON đúng 100% ngay lần đầu."
 
 **Slide 15. Giao diện và ghép Unity** (1 phút) · mục 12.3, 13
 - Màn hình: 4–6 màn Figma tiêu biểu (05, 07, 08, 11, 14, 15); ảnh hoặc video app thật.
@@ -978,7 +980,7 @@ Chỉ khi bài đó có file trên máy chủ. Không có thì nhân vật nói 
 Mỗi công cụ là một file trong `bo_nao/tools/`, server tự nhận. Ví dụ điều khiển đèn quạt (mốc 8) đã có chỗ cắm sẵn, không phải sửa lõi.
 
 **Làm sao biết hệ thống chạy đúng?**
-688 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
+693 test tự động kiểm từng phần, chạy lại sau mỗi thay đổi. Thêm bộ 20 câu thử với AI thật, nhật ký từng lượt ghi đủ thời gian, mô hình và những gì cổng đã sửa.
 
 **Sao chạy trên laptop mà không đưa lên đám mây?**
 Mô hình nghe giọng cần card đồ họa, thuê máy có card trên đám mây khá đắt. Laptop có card RTX 3050 đủ nhanh, lại giữ giọng người dùng ở trong máy. Code chạy được trên máy khác (Mac, Windows), nên chuyển sang máy chủ riêng khi cần.

@@ -30,7 +30,7 @@ from typing import Any, Callable
 from bo_nao import config
 from bo_nao.contract import CONTRACT
 
-# Chờ tối đa bấy nhiêu giây cho một câu trả lời (hợp đồng: server trả lời trong 15 giây).
+# Chờ tối đa bấy nhiêu giây cho một câu trả lời (hợp đồng: xem reply_timeout_seconds trong contract.json).
 WAIT_SECONDS = CONTRACT["limits"]["reply_timeout_seconds"] + 5
 
 STATUS_TEXT = {

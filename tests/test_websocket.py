@@ -162,15 +162,15 @@ def test_broken_json_twice_sends_bad_output_error(ws, llm):
     expect_error(ws, "t-1", "bad_output")
 
 
-def test_over_15_seconds_sends_llm_timeout(ws, llm, monkeypatch):
-    monkeypatch.setattr(app_module, "TURN_TIMEOUT", 0.2)  # thay cho 15 giây để test chạy nhanh
+def test_over_time_limit_sends_llm_timeout(ws, llm, monkeypatch):
+    monkeypatch.setattr(app_module, "TURN_TIMEOUT", 0.2)  # thay cho 20 giây để test chạy nhanh
     llm.outputs = [2]
     say(ws, "t-1")
     expect_error(ws, "t-1", "llm_timeout")
 
 
-def test_turn_timeout_is_15_seconds():
-    assert app_module.TURN_TIMEOUT == 15
+def test_turn_timeout_is_20_seconds():
+    assert app_module.TURN_TIMEOUT == 20
 
 
 @pytest.mark.parametrize(

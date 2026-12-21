@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
+  "version": "0.4.1",
   "actions": {
     "idle": {"kind": "idle", "use_when": "Chỉ khi cần đứng dậy, dừng nhảy hoặc dừng đi bộ. Bình thường thì bỏ trống action"},
     "walk": {"kind": "once", "use_when": "Đi bộ lại gần người dùng một lần rồi dừng"},
@@ -39,6 +39,6 @@
   "limits": {
     "reply_max_chars": 200,
     "status_within_seconds": 1,
-    "reply_timeout_seconds": 15
+    "reply_timeout_seconds": 20
   }
 }

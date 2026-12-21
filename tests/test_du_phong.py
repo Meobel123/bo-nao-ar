@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from bo_nao import config
 from bo_nao.app import SessionStore, app
+from bo_nao.contract import CONTRACT
 from bo_nao.llm import ChatMessage, FallbackLLMClient, GeminiClient, LLMError, make_llm_client, should_fall_back
 from tests.test_llm import ok_response
 
@@ -212,6 +213,49 @@ def test_cancelled_turn_cancels_both_calls():
     assert sorted(ended) == ["chinh", "du-phong"]
 
 
+def flaky(*codes):
+    """Trả lần lượt từng mã HTTP, hết thì trả lời được."""
+    left = list(codes)
+    return lambda req: httpx.Response(left.pop(0), json={}) if left else ok_response()
+
+
+def retrying(net, **kw):
+    return FallbackLLMClient(gem("chinh", net), gem("du-phong", net), switch_after_seconds=0.5,
+                             retry_for_seconds=kw.pop("retry_for_seconds", 5), retry_pause_seconds=0.02, **kw)
+
+
+def test_both_overloaded_then_recovered_is_asked_again():
+    """Lỗi thật 2026-12-21: cả hai báo 503 sau 2 giây là lượt hỏng luôn dù còn hơn 10 giây."""
+    net = Net(chinh=flaky(503, 503), **{"du-phong": 503})
+    assert run(retrying(net).complete("s", MSG)).model == "chinh"
+    assert net.calls.count("chinh") == 3
+
+
+def test_retries_are_limited():
+    net = Net(chinh=503, **{"du-phong": 503})
+    with pytest.raises(LLMError) as e:
+        run(retrying(net).complete("s", MSG))
+    assert e.value.status == 503 and net.calls.count("chinh") == net.calls.count("du-phong") == 3
+
+
+def test_no_retry_after_window_or_for_quota():
+    net = Net(chinh=503, **{"du-phong": 503})
+    with pytest.raises(LLMError):
+        run(retrying(net, retry_for_seconds=0.01).complete("s", MSG))
+    assert net.calls == ["chinh", "du-phong"]
+    net = Net(chinh=429, **{"du-phong": 429})  # hết lượt: hỏi lại chỉ tốn thêm lượt
+    with pytest.raises(LLMError):
+        run(retrying(net).complete("s", MSG))
+    assert net.calls == ["chinh", "du-phong"]
+
+
+def test_retry_while_other_model_hangs():
+    """Lượt t-010 thật: một mô hình treo, mô hình kia báo 503 rồi hồi phục."""
+    net = Net(chinh=after(5, "chinh"), **{"du-phong": flaky(503)})
+    r, seconds = run(_timed(retrying(net).complete("s", MSG)))
+    assert r.model == "du-phong" and seconds < 1.5
+
+
 def test_should_fall_back_rules():
     assert should_fall_back(LLMError("rate_limited", "x", 429))
     assert should_fall_back(LLMError("timeout", "x"))
@@ -230,6 +274,7 @@ def test_make_llm_client_reads_fallback_from_config(monkeypatch):
     assert c.primary.model == cfg["model"] and c.fallback.model == cfg["fallback_model"]
     assert c.primary.rate_limit_retries == 0 and c.fallback.rate_limit_retries == cfg["rate_limit_retries"]
     assert c.switch_after_seconds == cfg["switch_after_seconds"] < 15
+    assert c.retry_for_seconds == cfg["retry_for_seconds"] < CONTRACT["limits"]["reply_timeout_seconds"]
     assert isinstance(make_llm_client({**cfg, "fallback_model": ""}), GeminiClient)
     assert isinstance(make_llm_client({**cfg, "fallback_model": None}), GeminiClient)
     assert isinstance(make_llm_client({**cfg, "fallback_model": cfg["model"]}), GeminiClient)

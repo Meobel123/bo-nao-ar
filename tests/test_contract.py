@@ -28,7 +28,7 @@ from bo_nao.contract import (
 # ----- contract.json khớp bảng trong đặc tả -----
 
 def test_no_emotions_in_v3():
-    assert "emotions" not in CONTRACT and CONTRACT["version"] == "0.4.0"
+    assert "emotions" not in CONTRACT and CONTRACT["version"] == "0.4.1"
 
 
 def test_actions_match_spec():

@@ -11,7 +11,7 @@ from typing import Any, Callable
 # Câu hỏi nối tiếp ngay sau một lượt vừa dùng công cụ, ví dụ "thế ở Hà Nội thì sao?", "còn ngày mai?".
 FOLLOW_UP = re.compile(r"thì sao|thế còn|còn .*\?|(^|\s)(ở|tại)\s|ngày mai|ngày kia|mai thì|tuần (này|sau)", re.I)
 
-# Hợp đồng: cả lượt không quá 15 giây. Luôn chừa bấy nhiêu giây cho lần gọi LLM cuối cùng.
+# Hợp đồng: cả lượt không quá reply_timeout_seconds (contract.json). Luôn chừa bấy nhiêu giây cho lần gọi LLM cuối cùng.
 REPLY_RESERVE_SECONDS = 3.0
 
 

@@ -250,16 +250,21 @@ class FallbackLLMClient(LLMClient):
     - Mô hình hỏi trước báo quá tải hay hết lượt: hỏi mô hình kia ngay.
     - Dự phòng thắng thì `cooldown_seconds` giây tới hỏi dự phòng trước; mô hình chính thắng thì lại hỏi nó trước.
     - Lỗi do phía mình (khóa sai, mất mạng) thì không đổi, báo lỗi luôn.
-    Giới hạn cả lượt 15 giây vẫn do app.py giữ (asyncio.wait_for bao ngoài).
+    - Mô hình nào báo máy chủ quá tải hay quá giờ: nghỉ một chút rồi hỏi lại, trong `retry_for_seconds` giây đầu.
+    Giới hạn cả lượt (contract.json) vẫn do app.py giữ (asyncio.wait_for bao ngoài).
     """
 
     def __init__(self, primary: LLMClient, fallback: LLMClient, switch_after_seconds: float = 3,
-                 cooldown_seconds: float = 300, clock=time.monotonic):
+                 cooldown_seconds: float = 300, clock=time.monotonic,
+                 retry_for_seconds: float = 0, retry_pause_seconds: float = 1, max_calls: int = 3):
         self.primary = primary
         self.fallback = fallback
         self.switch_after_seconds = switch_after_seconds
         self.cooldown_seconds = cooldown_seconds
         self._clock = clock
+        self.retry_for_seconds = retry_for_seconds
+        self.retry_pause_seconds = retry_pause_seconds
+        self.max_calls = max_calls  # số lần gọi mỗi mô hình cho một lần hỏi (gói miễn phí chỉ 15 lần/phút)
         self._primary_blocked_until = 0.0
 
     @property
@@ -274,7 +279,27 @@ class FallbackLLMClient(LLMClient):
         first, second = (self.primary, self.fallback)
         if self.primary_blocked():
             first, second = second, first
-        running: dict[asyncio.Task, LLMClient] = {asyncio.create_task(first.complete(*args)): first}
+        started = time.monotonic()
+        calls = {id(first): 0, id(second): 0}
+        running: dict[asyncio.Task, LLMClient] = {}
+
+        async def call(client: LLMClient, pause: float) -> LLMResult:
+            if pause:
+                await asyncio.sleep(pause)
+            return await client.complete(*args)
+
+        def ask(client: LLMClient, pause: float = 0) -> None:
+            calls[id(client)] += 1
+            running[asyncio.create_task(call(client, pause))] = client
+
+        def ask_again(client: LLMClient, e: LLMError) -> None:
+            overloaded = e.kind == "timeout" or e.status in SERVER_SIDE_STATUS
+            in_time = time.monotonic() - started + self.retry_pause_seconds < self.retry_for_seconds
+            if overloaded and in_time and calls[id(client)] < self.max_calls:
+                log.info("Hỏi lại mô hình %s sau %g giây", getattr(client, "model", "?"), self.retry_pause_seconds)
+                ask(client, self.retry_pause_seconds)
+
+        ask(first)
         error: LLMError | None = None
         try:
             done, _ = await asyncio.wait(running, timeout=self.switch_after_seconds)
@@ -290,7 +315,9 @@ class FallbackLLMClient(LLMClient):
                     reason = f"{e.kind}{f' {e.status}' if e.status else ''}"
             log.warning("Mô hình %s: %s, hỏi thêm %s", getattr(first, "model", "?"), reason,
                         getattr(second, "model", "?"))
-            running[asyncio.create_task(second.complete(*args))] = second
+            ask(second)
+            if error is not None:
+                ask_again(first, error)
             while running:
                 done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
@@ -301,9 +328,10 @@ class FallbackLLMClient(LLMClient):
                         error = e
                         log.warning("Mô hình %s cũng lỗi: %s%s", getattr(client, "model", "?"), e.kind,
                                     f" {e.status}" if e.status else "")
+                        ask_again(client, e)
             raise error
         finally:
-            # Đã có câu trả lời, hoặc cả lượt bị hủy (quá 15 giây, interrupt): bỏ lần gọi còn dở.
+            # Đã có câu trả lời, hoặc cả lượt bị hủy (hết giờ, interrupt): bỏ lần gọi còn dở.
             for t in running:
                 t.cancel()
             await asyncio.gather(*running, return_exceptions=True)
@@ -334,7 +362,7 @@ def _gemini(cfg: dict[str, Any], model: str, rate_limit_retries: int) -> GeminiC
         api_key=os.getenv(cfg.get("api_key_env", "LLM_API_KEY"), "").strip(),
         api_base=cfg["api_base"],
         thinking_level=cfg.get("thinking_level"),
-        request_timeout_seconds=cfg.get("request_timeout_seconds", 12),
+        request_timeout_seconds=cfg.get("request_timeout_seconds", 10),
         rate_limit_retries=rate_limit_retries,
         max_output_tokens=cfg.get("max_output_tokens"),
     )
@@ -355,6 +383,7 @@ def make_llm_client(cfg: dict[str, Any]) -> LLMClient:
         _gemini(cfg, fallback_model, retries),
         switch_after_seconds=cfg.get("switch_after_seconds", 3),
         cooldown_seconds=cfg.get("fallback_cooldown_minutes", 5) * 60,
+        retry_for_seconds=cfg.get("retry_for_seconds", 0),
     )
 
 

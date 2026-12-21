@@ -69,6 +69,13 @@ def test_failed_second_call_uses_template(second):
     assert "34 độ C" in r.reply.text and trace["template"] is True
 
 
+def test_template_ready_does_not_wait_for_retries(monkeypatch):
+    monkeypatch.setattr(brain_mod, "TEMPLATE_WAIT_SECONDS", 0.2)
+    start = time.monotonic()
+    r, trace = ask(FakeLLM([tool_call(days=1), 30]), seconds_left=20)
+    assert trace["template"] is True and time.monotonic() - start < 1
+
+
 def test_model_answer_used_when_in_time():
     r, trace = ask(FakeLLM([tool_call(days=1), reply_json("Nóng lắm nha bạn ơi.")]))
     assert r.reply.text == "Nóng lắm nha bạn ơi." and "template" not in trace

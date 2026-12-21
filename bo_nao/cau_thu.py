@@ -225,7 +225,7 @@ def render_comparison(runs: list[Run], started: datetime, prices: dict[str, Any]
         f"Chi phí theo giá gói trả phí; \"mỗi tháng\" là ước tính {turns_per_day} lượt mỗi ngày.",
         "",
         "| Mô hình | Trả lời được | JSON đúng ngay lần đầu | Cổng phải sửa | Trung vị | Trung bình | Chậm nhất "
-        "| Quá 15 giây | Token vào / ra | Chi phí bộ câu | Mỗi tháng |",
+        f"| Quá {TURN_TIMEOUT} giây | Token vào / ra | Chi phí bộ câu | Mỗi tháng |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for run in runs:

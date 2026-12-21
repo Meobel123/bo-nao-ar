@@ -9,8 +9,8 @@ llm:
   api_key_env: LLM_API_KEY
   # Mức "suy nghĩ" của Gemini 3: minimal là nhanh nhất, rẻ nhất.
   thinking_level: minimal
-  # Thời gian chờ tối đa cho một lần gọi (giây). Cả lượt không quá 15 giây theo hợp đồng.
-  request_timeout_seconds: 12
+  # Thời gian chờ tối đa cho một lần gọi (giây). Cả lượt không quá 20 giây theo hợp đồng.
+  request_timeout_seconds: 10
   # Số lần thử lại khi bị giới hạn tốc độ (lỗi 429).
   rate_limit_retries: 2
   max_output_tokens: 512
@@ -18,9 +18,12 @@ llm:
   # Để trống thì tắt. Khóa sai hay mất mạng thì KHÔNG đổi (đổi cũng không sửa được).
   # Gói miễn phí (xem trang Rate Limit của AI Studio, 2026-12-15): mỗi mô hình Flash-Lite 15 lần/phút, 500 lần/ngày.
   fallback_model: gemini-3.5-flash-lite
-  # Chưa trả lời sau bấy nhiêu giây thì hỏi thêm mô hình kia, ai xong trước thì dùng (cả lượt không quá 15 giây).
+  # Chưa trả lời sau bấy nhiêu giây thì hỏi thêm mô hình kia, ai xong trước thì dùng (cả lượt không quá 20 giây).
   # Nhỏ hơn: đỡ phải chờ nhưng tốn thêm lượt gọi. Trước 2026-12-15 là 6.5, quá lâu cho lượt có tra thời tiết.
   switch_after_seconds: 3
+  # Mô hình nào báo quá tải (5xx) hay chờ quá lâu thì nghỉ 1 giây rồi hỏi lại, mỗi mô hình tối đa 3 lần cho một lần hỏi.
+  # Quá bấy nhiêu giây kể từ lần gọi đầu thì không hỏi lại nữa. 0 là tắt.
+  retry_for_seconds: 12
   # Mô hình dự phòng trả lời được trước thì bấy nhiêu phút tới hỏi nó trước.
   fallback_cooldown_minutes: 5
 
@@ -104,7 +107,7 @@ voice:
   # Gắn voice_url (file giọng đọc wav) vào mỗi reply gửi Unity. Chờ tạo giọng tối đa bấy nhiêu giây;
   # quá giờ hoặc lỗi thì gửi reply không có voice_url (Unity chỉ hiện phụ đề).
   reply_voice: true
-  # Luôn dừng trước mốc 15 giây của cả lượt. Máy Windows có lúc đọc câu 110 chữ cái mất hơn 5 giây (2026-12-21).
+  # Luôn dừng trước mốc 20 giây của cả lượt. Máy Windows có lúc đọc câu 110 chữ cái mất hơn 5 giây (2026-12-21).
   reply_voice_timeout_seconds: 9
   # File giọng lưu ở data/giong/, tự xóa sau bấy nhiêu phút.
   reply_voice_keep_minutes: 60

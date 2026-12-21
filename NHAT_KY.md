@@ -2,7 +2,7 @@
 
 ## Trạng thái hiện tại
 
-- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.0** (2026-12-21). Code và test xong, `uv run pytest`: 688 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 693 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -217,3 +217,7 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
   - Câu hết giờ khi còn chờ trong hàng thì không đọc nữa, để không làm chậm câu sau.
   - **Trả lời lạc đề:** "bỏ con voi vào tủ lạnh" ra thời tiết (từ khóa "lạnh", Gemini quá tải nên dùng câu mẫu); "hôm nay mình buồn" bị đưa công cụ chỉnh âm lượng (chữ "ồn" trong "buồn"). Từ khóa giờ khớp nguyên chữ; câu hỏi kiến thức thì không dùng câu mẫu thời tiết.
   - Còn lại: 4 trên 10 lượt báo lỗi vì cả hai mô hình Gemini quá tải (503) hoặc quá giờ. Chưa rõ vì sao đọc trong server chậm hơn lúc đo riêng (1,5 giây câu 84 chữ cái): kiểm tra cắm sạc, chạy lại `giong do`.
+- 2026-12-21 (khuya): **Tăng thời gian chờ, hợp đồng 0.4.1** (chủ dự án yêu cầu qua người dùng, vì hay bị `llm_timeout`). Cả lượt từ 15 lên 20 giây; khuôn tin không đổi. **Cần báo chủ dự án:** Unity có tự đếm giờ thì đặt hơn 20 giây.
+  - Thêm **hỏi lại khi Gemini quá tải** (`llm.retry_for_seconds: 12`): mô hình báo 5xx hoặc chờ quá 10 giây thì nghỉ 1 giây rồi hỏi lại, tối đa 3 lần mỗi mô hình. Trước đây cả hai mô hình báo 503 là lượt hỏng ngay sau 2 đến 6 giây. Hết lượt (429) thì không hỏi lại. Việc này tốn thêm lượt gọi (gói miễn phí 15 lần/phút, 500 lần/ngày mỗi mô hình).
+  - Đã có số liệu công cụ thì chỉ chờ Gemini viết tối đa 6 giây rồi dùng câu mẫu.
+  - Thử thật lúc Google đang quá tải, 8 câu chủ dự án đã hỏi: 7 câu trả lời được (1,3 đến 4,3 giây), 1 câu vẫn lỗi dù đã hỏi lại. Chưa thử trên Windows. Muốn hết hẳn cần nhà cung cấp AI thứ hai hoặc gói trả phí.

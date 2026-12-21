@@ -1,12 +1,13 @@
 # Hợp đồng giao tiếp với Unity
 
-**Phiên bản: 0.4.0** (2026-12-21). Cùng số với trường `version` trong `contract.json`; đổi hợp đồng thì tăng số này ở cả hai nơi.
+**Phiên bản: 0.4.1** (2026-12-21). Cùng số với trường `version` trong `contract.json`; đổi hợp đồng thì tăng số này ở cả hai nơi.
 
 Theo mục "Hợp đồng giao tiếp với Unity" trong bản giao việc `docs/BAN_GIAO_VIEC_V3.pdf`. Các tin JSON mẫu được đặt vào khối code cho dễ đọc. Danh sách máy đọc được nằm ở `contract.json`.
 
 Sửa gì trong tệp này cũng phải báo chủ dự án (bên Unity) và cập nhật cả `contract.json`.
 
 **Các bản:**
+- 0.4.1 (2026-12-21), chủ dự án yêu cầu: thời gian chờ câu trả lời tối đa tăng từ 15 lên 20 giây. Khuôn tin không đổi. **Nếu Unity có tự đếm giờ chờ thì đặt hơn 20 giây** (ví dụ 25), để không bỏ câu trả lời tới muộn.
 - 0.4.0 (2026-12-21), theo bản giao việc V3. **Unity phải sửa theo**, vì có trường bị bỏ:
   - bỏ hẳn trường `emotion` (Unity tự lo khuôn miệng);
   - `action` thành tùy chọn: không có nghĩa là giữ nguyên việc đang làm;
@@ -25,7 +26,7 @@ Server và Unity nói chuyện qua WebSocket, mỗi tin là một đối tượn
 - Mỗi tin có trường type. Tin của người dùng có thêm id (Unity đặt); mọi tin trả lời cho lượt đó mang lại đúng id ấy.
 - Hai bên bỏ qua trường lạ chưa biết, để thêm trường mới không làm hỏng bên kia.
 - Server **không bao giờ** gửi hành động hoặc lệnh nằm ngoài danh sách bên dưới.
-- Trong 1 giây sau khi nhận tin của người dùng, server gửi một tin status. Nếu quá 15 giây chưa có câu trả lời thì gửi error.
+- Trong 1 giây sau khi nhận tin của người dùng, server gửi một tin status. Nếu quá 20 giây chưa có câu trả lời thì gửi error.
 
 ## Tin từ Unity gửi lên
 
@@ -92,7 +93,7 @@ Chi tiết:
 - commands là việc phụ Unity phải làm (xem bảng lệnh bên dưới). Có thể rỗng.
 - error luôn kèm một câu text nhân vật đọc được, để lỗi cũng không làm nhân vật im lặng.
 - **voice_url** (tùy chọn) là địa chỉ HTTP của file giọng đọc `reply.text` do server tạo (wav 16 bit mono; với giọng VieNeu là 48 kHz, tần số đọc trong phần đầu file). Unity tải và phát file đó khi diễn. Không có `voice_url` thì Unity chỉ hiện phụ đề; khi không có, trường này không được gửi (không gửi `null`).
-  - `voice_url` nằm ngay trong `reply` (chủ dự án chốt ngày 2026-12-14): server chờ tạo giọng xong (thường 0,5 đến 5 giây tùy máy và độ dài câu) rồi mới gửi `reply`. Tạo giọng lỗi hoặc quá 9 giây (không vượt mốc 15 giây của cả lượt) thì gửi `reply` không có `voice_url`.
+  - `voice_url` nằm ngay trong `reply` (chủ dự án chốt ngày 2026-12-14): server chờ tạo giọng xong (thường 0,5 đến 5 giây tùy máy và độ dài câu) rồi mới gửi `reply`. Tạo giọng lỗi hoặc quá 9 giây (không vượt mốc 20 giây của cả lượt) thì gửi `reply` không có `voice_url`.
   - Mọi `reply` đều có thể có `voice_url`, kể cả lượt gõ chữ (`user_text`) và tin server tự gửi sau `music_ended`. `error` không có.
   - Địa chỉ dùng địa chỉ mạng mà điện thoại đang nối vào (hoặc `music.public_base_url` nếu đặt). File giữ trên server 60 phút rồi tự xóa (`voice.reply_voice_keep_minutes`).
 
@@ -102,7 +103,7 @@ Chi tiết:
 
 | code         | Khi nào                                                                                     |
 |--------------|---------------------------------------------------------------------------------------------|
-| llm_timeout  | Quá 15 giây chưa có câu trả lời                                                             |
+| llm_timeout  | Quá 20 giây chưa có câu trả lời                                                             |
 | rate_limited | Hết hạn mức hoặc bị giới hạn tốc độ, đã thử lại hai lần vẫn không được                     |
 | offline      | Máy chủ mất mạng ra ngoài                                                                   |
 | bad_output   | **Mới.** Bộ não không tạo được câu trả lời hợp lệ: LLM trả sai khuôn hai lần liên tiếp, hoặc lỗi khác không thuộc các mã trên (ví dụ khóa API bị từ chối) |
