@@ -381,3 +381,73 @@ def test_hint_echo_is_not_a_sentence():
     voice = VoiceService(CFG, HintSTT("Tắt nhạc đi, đổi bài khác."), None)
     text, _ = asyncio.run(voice.listen_samples(np.full(16000, 0.2, dtype=np.float32), "Tắt nhạc đi, đổi bài khác."))
     assert text == ""
+
+
+# ----- Không nghe rõ lúc nhạc đang phát: tự giảm nhạc, nghe được rồi thì trả lại -----
+
+class ListSTT(SpeechToText):
+    def __init__(self, *said):
+        self.said = list(said)
+
+    def transcribe(self, samples, hint=""):
+        return self.said.pop(0)
+
+
+def voice_dialogue(setup, *said, llm=None, volume=0.8, playing=True):
+    """Nói lần lượt các câu trong lúc nhạc đang phát, trả các câu trả lời và trạng thái cuối."""
+    c, _ = setup(stt=ListSTT(*said))
+    brain = make_music_brain_for_voice()
+    brain.llm = llm or FakeLLM()
+    app.state.brain = brain
+    session = app_mod.new_session()
+    session.state.music_playing, session.state.volume = playing, volume
+    app.state.sessions.take = lambda host: session
+    out = []
+    with c.websocket_connect("/ws") as ws:
+        for i in range(len(said)):
+            speak(ws, f"t-{i}", pcm(1.0))
+            while (m := ws.receive_json())["type"] not in ("reply", "error"):
+                pass
+            out.append(m)
+    return out, session.state
+
+
+def test_not_heard_over_music_turns_it_down_then_back(setup):
+    (a, b), state = voice_dialogue(setup, "", "hôm nay của bạn thế nào")
+    assert a["commands"] == [{"cmd": "set_volume", "level": 0.15}]
+    assert "không nghe rõ" in a["text"] and "giảm nhỏ nhạc" in a["text"] and "action" not in a and a["voice_url"]
+    assert b["commands"] == [{"cmd": "set_volume", "level": 0.8}]
+    assert state.volume == 0.8 and state.quiet_from is None
+
+
+def test_not_heard_twice_stays_quiet(setup):
+    (a, b, c), state = voice_dialogue(setup, "", "", "bạn khỏe không")
+    assert a["commands"] and b["commands"] == [] and "giảm nhỏ" not in b["text"]
+    assert c["commands"] == [{"cmd": "set_volume", "level": 0.8}]
+
+
+def test_stop_after_turning_down_restores_volume_for_next_song(setup):
+    (_, b), state = voice_dialogue(setup, "", "tắt nhạc đi")
+    assert b["commands"] == [{"cmd": "stop_music"}, {"cmd": "set_volume", "level": 0.8}]
+    assert not state.music_playing and state.volume == 0.8
+
+
+def test_llm_saying_not_heard_also_turns_music_down(setup):
+    llm = FakeLLM([reply_json("Mình nghe chưa rõ, bạn nói lại nha?")])
+    (a,), state = voice_dialogue(setup, "ka la bô xì", llm=llm)
+    assert a["commands"] == [{"cmd": "set_volume", "level": 0.15}] and "giảm nhỏ nhạc" in a["text"]
+    assert state.quiet_from == 0.8
+
+
+@pytest.mark.parametrize("volume, playing", [(0.8, False), (0.1, True)])
+def test_not_turned_down_without_music_or_when_already_low(setup, volume, playing):
+    (a,), state = voice_dialogue(setup, "", volume=volume, playing=playing)
+    assert a["commands"] == [] and state.volume == volume and state.quiet_from is None
+
+
+def test_failed_turn_keeps_music_low_until_heard(setup):
+    from bo_nao.llm import LLMError
+
+    llm = FakeLLM([LLMError("bad_response", "quá tải", 503), reply_json("Mình khỏe.")])
+    (_, b, c), state = voice_dialogue(setup, "", "bạn khỏe không", "bạn khỏe không", llm=llm)
+    assert b["type"] == "error" and c["commands"] == [{"cmd": "set_volume", "level": 0.8}]

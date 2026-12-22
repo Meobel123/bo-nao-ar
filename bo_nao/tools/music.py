@@ -45,7 +45,7 @@ FILLER = {
 
 
 # Cả câu chỉ có các từ này: bài nào cũng được ("bài khác", "nhạc ngẫu nhiên", "nhạc gì cũng được").
-ANY_SONG = FILLER | set("khac nua moi doi chuyen qua tiep ngau nhien bat ky cung duoc do day vai the loai".split())
+ANY_SONG = FILLER | set("khac nua moi doi chuyen qua tiep theo ke sang thay skip next bo nay ngau nhien bat ky cung duoc do day vai the loai".split())
 LIST_KEEP_SECONDS = 1800
 KEEP_RECENT = 30  # không bật lại bài đã bật trong bấy nhiêu bài gần nhất, nếu còn bài khác
 PICK_FROM = 10  # chọn ngẫu nhiên trong bấy nhiêu bài hợp nhất
@@ -504,7 +504,13 @@ POLITE_END = re.compile(r"\b(?:có )?(?:được|đc) (?:không|hông|ko)\b", re
 NOT_PLAY = re.compile(r"\b(?:đừng|không|gì|nào|sao|thích|to lên|to hơn|to ra|nhỏ|lớn|âm lượng|volume|tắt|dừng|ngừng)\b", re.I)
 
 
-OTHER_SONG = re.compile(r"\b(?:(?:bài|nhạc|bản)(?: \w+)? khác|(?:đổi|chuyển|qua) (?:\w+ )?(?:bài|nhạc)|bài nữa|bài mới)\b", re.I)
+# Xin đổi sang bài khác mà không nêu tên bài, ở đâu trong câu cũng được.
+_END = r"(?=\W*$|\W+(?:đi|nha|nhé|giúp|giùm|dùm|cho|với|nào|được|liền|ngay|luôn|bạn|em|mình|này|khác|mới|tiếp|kế)\b|\s*[,.!?])"
+OTHER_SONG = re.compile(
+    r"\b(?:(?:bài|nhạc|bản)(?: (?!thơ|tập|toán|văn|báo|viết|học|kiểm|hát này)\w+)? (?:khác|tiếp theo|tiếp|kế tiếp|kế)\b"
+    rf"|(?:đổi|chuyển|qua|sang|thay|next|skip|bỏ qua|bỏ)(?: (?:qua|sang|giúp|cho|mình|tôi|một|cái))* (?:bài hát|bài|nhạc|bản){_END}"
+    r"|bài nữa|(?:bật|mở|phát|nghe|đổi|chuyển|qua|sang) (?:một )?bài mới)\b|^\W*(?:next|skip)(?:\W+(?:đi|nha|nhé))?\W*$", re.I)
+NOT_OTHER = re.compile(r"\b(?:đừng|khoan|chưa|vừa|đã|hồi|hôm qua|sao|ai|tự)\b", re.I)
 SAME_SONG = re.compile(r"\b(?:lại|lúc nãy|hồi nãy|khi nãy|vừa rồi|vừa nãy|bài này|bài đó|bài cũ)\b", re.I)
 
 
@@ -525,7 +531,8 @@ class PlayMusicTool(Tool):
     }
     status_state = None  # Unity đã nhận "thinking"; hợp đồng không có trạng thái riêng cho nhạc
     controls = True
-    triggers = re.compile(MUSIC_WORDS, re.I)
+    triggers = re.compile(
+        MUSIC_WORDS + r"|\b(?:không thích|chán|ghét|ngán)\b.*\bbài\b|\bbài (?:này|đó)\b.*\b(?:dở|chán|không hay)\b", re.I)
     prompt_hint = (
         "play_music: CHỈ gọi khi người dùng nhờ bật nhạc, mở hoặc đổi bài. query là tên bài, nghệ sĩ hoặc tâm trạng. "
         "Người dùng nêu tên bài hay nghệ sĩ thì điền thêm title, artist, viết đúng như họ nói. "
@@ -543,6 +550,8 @@ class PlayMusicTool(Tool):
         self.finder = finder
 
     def must_run(self, user_text: str) -> bool:
+        if OTHER_SONG.search(user_text) and not NOT_OTHER.search(user_text):
+            return True
         said = POLITE_END.sub("", user_text)  # "bật nhạc jazz được không" là nhờ bật
         return bool(ASK_PLAY.search(said)) and not NOT_PLAY.search(said)
 
@@ -550,18 +559,21 @@ class PlayMusicTool(Tool):
         return super().wanted(user_text, used_last_turn) or self.must_run(user_text)
 
     def own_args(self, user_text: str) -> dict[str, Any] | None:
+        if OTHER_SONG.search(user_text) and not self.finder.mood_of(user_text)[0]:
+            return {"query": "bài khác"}
         return {"query": strip_request(user_text)}
 
     def _not_old_song(self, query: str, title: str, artist: str, user_text: str) -> tuple[str, str, str]:
         """LLM hay điền tên bài vừa phát dù người dùng chỉ xin thể loại hay xin đổi bài: bỏ tên bài đó.
         Xin đổi bài mà không nêu gì thêm thì tìm theo tâm trạng của lần trước."""
         said = f" {fold(user_text)} "
-        if not user_text or SAME_SONG.search(user_text):
+        other = bool(OTHER_SONG.search(user_text))
+        if not user_text or (SAME_SONG.search(user_text) and not other):
             return query, title, artist
         old = {t for t, _ in self.finder.recent}
         if any(x and fold(x) in old and f" {fold(x)} " not in said for x in (title, split_request(query)[0], strip_request(query))):
             query, title, artist = user_text, "", ""
-        if OTHER_SONG.search(user_text) and not (title or artist) and not self.finder.mood_of(query)[0]:
+        if other and not (title or artist) and not self.finder.mood_of(query)[0]:
             words = set(fold(strip_request(query)).split())
             if words <= ANY_SONG or query == user_text:
                 query = self.finder.last_query

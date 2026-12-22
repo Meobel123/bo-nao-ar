@@ -115,7 +115,10 @@ voice:
   reply_voice_keep_minutes: 60
   # Câu nhân vật nói khi không nghe rõ (im lặng, ồn) hoặc phần nghe đang tắt.
   not_heard_text: "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
-  not_heard_music_text: "Nhạc hơi to nên mình nghe chưa rõ, bạn nói lại gần micro giúp mình nhé?"
+  # Không nghe rõ lúc nhạc đang phát: nói câu này và giảm nhạc xuống quiet_music_level (0 đến 1, 0 là không giảm).
+  # Nghe được câu tiếp theo thì nhạc tự về mức cũ.
+  not_heard_music_text: "Mình không nghe rõ, mình sẽ giảm nhỏ nhạc lại để có thể nghe bạn rõ hơn, bạn hãy nói lại nhé."
+  quiet_music_level: 0.15
   # Lúc nhạc đang phát, mách trước cho máy nghe các lệnh hay dùng (để trống là tắt).
   music_hint: "Ra lệnh cho nhân vật Mây: tắt nhạc đi, dừng nhạc lại, đổi bài khác, bật nhạc jazz, cho nhạc nhỏ lại, to lên."
   voice_off_text: "Lúc này mình chưa nghe được giọng nói, bạn gõ chữ giúp mình nhé."

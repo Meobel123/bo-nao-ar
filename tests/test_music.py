@@ -721,3 +721,44 @@ def test_misheard_orders_are_corrected(heard, order):
 ])
 def test_other_sentences_are_not_corrected(text):
     assert correct_heard(text) == text
+
+
+# ----- Đổi bài -----
+
+NEXT_SONG = [
+    "chuyển bài đi", "đổi bài", "bài khác đi", "bài tiếp theo", "bài kế tiếp đi", "qua bài mới đi", "sang bài khác", "next", "next bài",
+    "skip bài này", "bỏ qua bài này", "bỏ bài này đi", "cho mình nghe bài khác", "mình không thích bài này, đổi bài khác đi",
+    "bài này dở quá, chuyển bài đi", "tắt bài này bật bài khác đi", "có bài nào khác không", "bạn đổi bài khác được không", "thay nhạc đi",
+    "Mây ơi, chuyển sang bài khác giúp mình", "đổi nhạc đi",
+]
+
+
+@pytest.mark.parametrize("text", NEXT_SONG)
+def test_every_way_to_ask_for_another_song_changes_it(tmp_path, text):
+    """Lỗi thật ngày 2026-12-23: "bài tiếp theo" thì AI nói đã bật mà không bật. Bài mới phải khác bài cũ và giữ đúng kiểu nhạc."""
+    songs = [(f"J{i}", "X", "jazz") for i in range(4)] + [(f"P{i}", "Y", "pop") for i in range(9)]
+    b = music_brain(tmp_path, FakeLLM([reply_json("Mình đổi bài rồi nha!")]))
+    tool = PlayMusicTool(finder(tmp_path, files=[], handler=results(*songs)))
+    b.tools["play_music"] = tool
+    first = TurnContext(user_text="bật nhạc jazz")
+    run(tool.run({"query": "nhạc jazz"}, first))
+    old = first.commands[0]
+    state = CharacterState(posture="dancing", current_action="dance_rumba", music_playing=True, track=dict(old))
+    r = respond(b, text, state)
+    new = [c for c in r.reply.commands if c["cmd"] == "play_music"]
+    assert len(new) == 1 and new[0]["title"] != old["title"] and new[0]["title"].startswith("J")
+
+
+@pytest.mark.parametrize("text", [
+    "đừng đổi bài", "sao tự đổi bài vậy", "bạn vừa đổi bài hả", "đổi chủ đề đi", "chuyển chỗ khác đi", "bài này hay ghê", "đọc bài thơ khác đi",
+])
+def test_not_asking_for_another_song(text):
+    assert not PlayMusicTool(None).must_run(text)
+
+
+def test_naming_a_song_is_not_a_random_change(tmp_path):
+    tool = PlayMusicTool(finder(tmp_path, files=[], handler=results(("Better Now", "Post Malone"), ("Khác", "Z"))))
+    assert tool.must_run("đổi sang bài Better Now đi")
+    turn = TurnContext(user_text="đổi sang bài Better Now đi")
+    run(tool.run({"query": "Better Now", "title": "Better Now"}, turn))
+    assert turn.commands[0]["title"] == "Better Now"

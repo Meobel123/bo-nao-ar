@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import socket
+import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -332,9 +333,26 @@ async def make_voice_url(app_state: Any, text: str, base_url: str, deadline: flo
     return f"{base_url}/giong/{name}"
 
 
+# LLM tự nói là không nghe rõ (câu nghe được lộn xộn, không có nghĩa).
+SAYS_NOT_HEARD = re.compile(r"\b(?:(?:chưa|không) nghe (?:được )?(?:rõ|kịp|ra)|nghe (?:\w+ ){0,2}?(?:chưa|không) (?:được )?rõ)\b", re.I)
+
+
+def quiet_music(state: CharacterState) -> tuple[str, list[dict[str, Any]]] | None:
+    """Không nghe rõ vì nhạc đang phát: (câu nói, lệnh giảm nhạc). None: không có nhạc, đã giảm rồi, hoặc nhạc vốn đã nhỏ."""
+    cfg = voice_cfg()
+    level, say = float(cfg.get("quiet_music_level") or 0), cfg.get("not_heard_music_text")
+    if not (state.music_playing and state.quiet_from is None and say and 0 < level < state.volume):
+        return None
+    return say, [{"cmd": "set_volume", "level": level}]
+
+
 async def _answer(ws: WebSocket, msg: UserText, brain: Brain, session: Session, base_url: str, deadline: float,
                   trace: dict[str, Any], send_status) -> Reply | Error:
     """Hỏi bộ não, tạo giọng đọc; trả về tin sẽ gửi (reply hoặc error)."""
+    state = session.state
+    low, loud = state.volume, state.quiet_from
+    if loud is not None:
+        state.volume = loud  # "to lên", "nhỏ lại" tính theo âm lượng thật của người dùng, không theo mức tạm giảm
     try:
         gated = await asyncio.wait_for(
             brain.respond(msg.text, session.memory, session.state, trace, on_status=send_status, base_url=base_url,
@@ -346,7 +364,15 @@ async def _answer(ws: WebSocket, msg: UserText, brain: Brain, session: Session, 
         log.warning("Lượt %s thất bại (%s): %s", msg.id, code, e)
         trace["outcome"] = f"error:{code}"
         return Error(id=msg.id, code=code, text=ERROR_TEXTS[code])
+    finally:
+        state.volume = low  # chỉ đổi thật khi đã gửi lệnh (state.apply)
     r = gated.reply
+    unclear = trace.get("input") == "voice" and not r.commands and SAYS_NOT_HEARD.search(r.text)
+    if unclear and (quiet := quiet_music(state)):
+        r.text, r.commands = quiet
+        trace["quiet_from"] = state.volume
+    elif loud is not None and not unclear and not any(c["cmd"] == "set_volume" for c in r.commands):
+        r.commands = [*r.commands, {"cmd": "set_volume", "level": loud}]  # nghe được rồi: trả nhạc về mức cũ
     voice_url = await make_voice_url(ws.app.state, r.text, base_url, deadline, trace["timings"])
     trace["outcome"] = "reply"
     trace["_reply_json"] = r.to_json()  # để ghi vào bộ nhớ sau khi đã gửi
@@ -396,6 +422,8 @@ async def handle_user_text(ws: WebSocket, msg: UserText, brain: Brain, session: 
 
     if isinstance(out, Reply):
         session.state.apply(out.action, [c.model_dump() for c in out.commands])
+        if "quiet_from" in trace:
+            session.state.quiet_from = trace["quiet_from"]
         session.memory.add(msg.text, trace.pop("_reply_json"))
     trace["state_after"] = session.state.posture
     write_turn(trace, brain.log_conversation)
@@ -470,16 +498,22 @@ async def handle_audio_end(ws: WebSocket, audio: PendingAudio, brain: Brain, ses
 
     # Không nghe được gì: nhân vật nói câu xin nói lại, giữ nguyên tư thế (đang ngồi, đang nhảy thì vẫn vậy).
     cfg = voice_cfg()
-    not_heard = cfg.get("not_heard_music_text") if session.state.music_playing else None
-    say = (cfg.get("voice_off_text") if heard == "voice_off" else not_heard or cfg.get("not_heard_text")) or \
+    # Đang có nhạc: giảm nhạc rồi nhờ nói lại; nghe được câu sau thì trả nhạc về mức cũ (trong _answer).
+    quiet = quiet_music(session.state) if heard == "not_heard" else None
+    say = quiet[0] if quiet else (cfg.get("voice_off_text") if heard == "voice_off" else cfg.get("not_heard_text")) or \
         "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
     timings: dict[str, Any] = {"status_ms": status_ms, "stt_ms": stt_ms, "audio_seconds": round(seconds, 2)}
     voice_url = await make_voice_url(ws.app.state, say, base_url, t0 + TURN_TIMEOUT, timings)
     # Bỏ trống action: nhân vật giữ nguyên việc đang làm.
-    out = Reply(id=audio.id, text=say, commands=[], voice_url=voice_url)
+    out = Reply(id=audio.id, text=say, commands=quiet[1] if quiet else [], voice_url=voice_url)
     if job is not None:
         job.committing = True
     await ws.send_text(out.model_dump_json())
+    if quiet:
+        before = session.state.volume
+        session.state.apply(None, quiet[1])
+        session.state.quiet_from = before
+        log.info("Không nghe rõ vì có nhạc: giảm âm lượng từ %.2f xuống %.2f", before, session.state.volume)
     timings["total_ms"] = round((time.monotonic() - t0) * 1000, 1)
     write_turn({"id": audio.id, "received": f"(giọng nói: {heard})", "input": "voice", "sent": out.model_dump(),
                 "outcome": "reply", "tools": [], "llm_calls": [], "fixes": [], "timings": timings},

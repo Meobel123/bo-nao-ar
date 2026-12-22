@@ -28,6 +28,7 @@ class CharacterState:
     music_playing: bool = False
     track: dict[str, str] | None = None  # bài đang phát: title, artist, license
     volume: float = 1.0  # âm lượng gửi lần cuối (chưa chỉnh lần nào thì coi là 1)
+    quiet_from: float | None = None  # đang tạm giảm nhạc để nghe người dùng: âm lượng trước khi giảm
 
     def apply(self, action: str | None, commands: list[dict[str, Any]]) -> None:
         """Cập nhật sau khi đã gửi một reply cho Unity."""
@@ -40,6 +41,7 @@ class CharacterState:
                 self.track = None
             elif c.get("cmd") == "set_volume":
                 self.volume = float(c.get("level", self.volume))
+                self.quiet_from = None
             elif c.get("cmd") == "follow":
                 self.following = bool(c.get("enabled"))
                 if self.following:  # muốn đi theo thì phải đứng dậy, thôi nhảy

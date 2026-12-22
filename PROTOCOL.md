@@ -197,6 +197,7 @@ Những điểm dưới đây đặc tả chưa nói rõ. Server đang làm theo
 
 - `play_music.url` là địa chỉ điện thoại tải được: bài tự có trên máy chủ có dạng `http://<địa chỉ mạng của máy>:8000/nhac/<tên file>.mp3` (không bao giờ là localhost); bài Jamendo là địa chỉ truyền phát của Jamendo.
 - `play_music.license` đọc từ dữ liệu từng bài: Jamendo ghi dạng `CC BY-NC-SA 3.0 (đường dẫn giấy phép)`; bài tự có ghi theo `nhac/danh_sach.yaml`, không có thì là "Không rõ giấy phép, chỉ dùng cá nhân". Unity nên hiện tên bài, tác giả (và giấy phép) ở màn hình đang phát để đúng yêu cầu ghi công Creative Commons.
+- Không nghe rõ giọng nói lúc nhạc đang phát: reply có `set_volume` mức nhỏ (mặc định 0.15) kèm câu nhờ nói lại, không có `action`. Nghe được câu tiếp theo thì reply của câu đó kèm `set_volume` trả về mức cũ, có thể đi cùng lệnh khác (ví dụ `stop_music` rồi `set_volume`). Khuôn tin không đổi (2026-12-23).
 - Reply có `play_music` luôn kèm một điệu nhảy (`dance_graceful`, `dance_rumba`, `dance_passion`, `hiphop`) theo thể loại, ngẫu nhiên nếu không biết. Kho nhạc không có đúng bài người dùng nêu thì nhân vật nói thật, `commands` rỗng, không bật bài khác thay thế. Reply có `stop_music` kèm `action: idle` nếu nhân vật đang nhảy.
 - Lệnh trong `commands` chỉ do công cụ của server tạo; câu trả lời của AI tự viết lệnh sẽ bị bỏ.
 - Unity cần gửi `{"type": "music_ended"}` khi bài phát hết, để nhân vật thôi nhảy.

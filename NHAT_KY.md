@@ -2,7 +2,7 @@
 
 ## Trạng thái hiện tại
 
-- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 847 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 883 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -240,3 +240,5 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
   - Đo trên Mac bằng whisper.cpp, giọng máy đọc trộn nhạc (+3, 0, -6 dB): 16/35 lên 31/35 lần tắt được; 8 đoạn chỉ có nhạc không tắt nhầm lần nào. Nhạc to hơn giọng 12 dB thì không cách nào nghe được.
   - Cần chủ dự án: Unity giảm nhạc còn khoảng 10 đến 20 phần trăm từ lúc `audio_start` tới khi nhận `reply`.
   - **Còn mở:** người dùng báo nhân vật nói đã tắt mà nhạc vẫn phát. Server bản mới gửi đúng `stop_music` (đã xem gói tin thật); chờ kết quả log Windows để biết do code cũ hay do Unity.
+- 2026-12-23: **Không nghe rõ lúc nhạc đang phát thì nhân vật tự giảm nhạc** (người dùng yêu cầu). Server gửi `set_volume` 0.15 (`voice.quiet_music_level`) kèm câu "Mình không nghe rõ, mình sẽ giảm nhỏ nhạc lại…". Nghe được câu tiếp theo thì tự trả về âm lượng cũ, kể cả khi câu đó là tắt nhạc (để bài sau không bị nhỏ). Lượt giọng nói mà AI tự nói "chưa nghe rõ" cũng được xử lý như vậy. Hợp đồng không đổi. Chưa thử với Unity: cần Unity làm đúng lệnh `set_volume`.
+- 2026-12-23: **Kiểm tra xin đổi bài** (người dùng yêu cầu). "Chuyển bài", "bài khác", "đổi nhạc" đã đổi đúng. Sửa: "bài tiếp theo", "next", "skip bài này" trước đó AI nói đã bật mà không bật; "không thích bài này, đổi bài khác" bị lạc kiểu nhạc. Giờ bài mới luôn khác bài cũ và giữ kiểu nhạc của lần xin trước. Thử thật chỉ với Jamendo: 7/7 lượt ra bài khác nhau, đúng jazz. Chưa thử với Unity.
