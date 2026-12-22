@@ -18,6 +18,7 @@ from bo_nao.memory import ShortTermMemory
 from bo_nao.state import DANCES, CharacterState
 from bo_nao.tools import TurnContext
 from bo_nao.tools.music import (
+    correct_heard,
     JamendoClient,
     LocalLibrary,
     MusicError,
@@ -699,3 +700,24 @@ def test_same_song_not_restarted(tmp_path):
     llm = FakeLLM([tool_call("play_music", query="Better Now"), reply_json("Đang phát bài đó mà", "hiphop")])
     r = respond(music_brain(tmp_path, llm), "bật bài Better Now", state)
     assert r.reply.commands == [] and r.reply.action is None  # không bật lại, vẫn nhảy theo nhạc đang phát
+
+
+@pytest.mark.parametrize("heard, order", [
+    # Đo thật ngày 2026-12-22, giọng đọc trộn với nhạc to bằng hoặc hơn giọng; "Tất nhiên" là lỗi người dùng báo.
+    *((h, "tắt nhạc") for h in ("Tất nhiên", "Tất nhạt", "Tức nhạc", "Ất nhạt", "Tức lạnh", "Tắt nhặt đi", "Hắt nhạc đi", "Phúc nhật đi",
+                                "Tất nhiệt xuống", "Tắp nhạc đi", "Tắp nhạc", "Tất nhiên.", "Cắt nhạc đi", "Tắt nhập")),
+    *((h, "dừng nhạc") for h in ("Đừng nhắc lại", "Đừng nghe lại", "Đừng nhạt lại", "Đừng nhập lại", "Hình nhạc lại", "Đừng nhạc lạy", "Dừng nhặt lại", "Dình nhật lại")),
+    ("Đổi bày khác đi", "đổi bài khác"), ("Đổi bài Kathy", "đổi bài khác"), ("Nhở nhạc lại", "nhỏ nhạc lại"),
+])
+def test_misheard_orders_are_corrected(heard, order):
+    assert correct_heard(heard) == order
+    if order != "đổi bài khác" and order != "nhỏ nhạc lại":
+        assert StopMusicTool().instant(order, CharacterState(music_playing=True))
+
+
+@pytest.mark.parametrize("text", [
+    "thích nhạc", "thích nhất", "phát nhạc đi", "hát nhạc đi", "bật nhạc đi", "nhạc hay quá", "hôm nay trời thế nào", "bạn tên là gì",
+    "tắt nhạc rồi kể chuyện đi", "tất nhiên là mình thích rồi", "đừng nhìn mình", "đổi bài Lạc Trôi đi", "các nhạc sĩ", "đúng nhạc mình thích",
+])
+def test_other_sentences_are_not_corrected(text):
+    assert correct_heard(text) == text

@@ -324,3 +324,60 @@ def test_turn_log_records_voice_timings(setup):
     t = last_turn_record()["timings"]
     # stt_ms gồm 0,3 giây nghe giả; chừa 50 ms vì đồng hồ Windows đo thô (đo ra 297 ms trên Windows).
     assert t["status_ms"] < 200 and t["stt_ms"] >= 250 and "tts_ms" in t and t["audio_seconds"] == 1.0
+
+
+class HintSTT(SpeechToText):
+    def __init__(self, said):
+        self.said, self.hints = said, []
+
+    def transcribe(self, samples, hint=""):
+        self.hints.append(hint)
+        return self.said
+
+
+@pytest.mark.parametrize("playing", [True, False])
+def test_misheard_stop_order_while_music_is_playing(setup, playing):
+    """Lỗi thật ngày 2026-12-22: nhạc đang phát, nói "tắt nhạc" máy nghe thành "tất nhiên"."""
+    stt = HintSTT("Tất nhiên")
+    c, _ = setup(stt=stt)
+    app.state.brain = make_music_brain_for_voice()
+    with c.websocket_connect("/ws") as ws:
+        if playing:
+            ws.send_text(json.dumps({"type": "user_text", "id": "t-0", "text": "bật nhạc đi"}))
+            while ws.receive_json()["type"] != "reply":
+                pass
+        speak(ws, "t-1", pcm(1.0))
+        ws.receive_json()
+        heard, reply = ws.receive_json(), ws.receive_json()
+    assert heard["text"] == ("tắt nhạc" if playing else "Tất nhiên")
+    assert reply["commands"] == ([{"cmd": "stop_music"}] if playing else [])
+    assert bool(stt.hints[-1]) is playing
+
+
+def make_music_brain_for_voice():
+    from bo_nao.tools import Tool
+    from bo_nao.tools.music import StopMusicTool
+
+    class Play(Tool):
+        name, description, parameters, status_state, controls = "play_music", "", {"type": "object", "properties": {}}, None, True
+
+        def instant(self, user_text, state):
+            return "bật nhạc" in user_text
+
+        def wanted(self, user_text, used_last_turn=False):
+            return "bật nhạc" in user_text
+
+        async def run(self, args, turn=None):
+            turn.commands.append({"cmd": "play_music", "title": "A", "artist": "B", "url": "https://x/a.mp3", "license": "CC"})
+            return {}
+
+        def template_reply(self, args, result):
+            return "Mình bật nhé."
+
+    return Brain(FakeLLM(), config.persona(), tools=[Play(), StopMusicTool()])
+
+
+def test_hint_echo_is_not_a_sentence():
+    voice = VoiceService(CFG, HintSTT("Tắt nhạc đi, đổi bài khác."), None)
+    text, _ = asyncio.run(voice.listen_samples(np.full(16000, 0.2, dtype=np.float32), "Tắt nhạc đi, đổi bài khác."))
+    assert text == ""

@@ -628,6 +628,29 @@ STOP_SHORT = re.compile(
 # Máy nghe nhầm lúc có nhạc (đo ngày 2026-12-22): "tắt nhạc" → "tắt nhạt", "dừng nhạc lại" → "hình nhạc lại", "tình nhạc lại".
 STOP_MISHEARD = re.compile(
     r"(?:(?:may|ban|em) (?:oi )?)?(?:(?:tat|tac) nha[ct]|(?:dung|ngung|hinh|tinh|dinh|gung|rung) nhac)(?: (?:di|lai|nha|nhe|ngay|giup minh|ban))*")
+_TAIL = r"(?: (?:di|lai|lay|xuong|nha|nhe|ngay|giup minh|ban|em|oi|may))*"
+_LEADS = r"(?:(?:may|ban|em|oi) )*"
+# Câu nghe lệch khi nhạc át tiếng, ghi lại từ lúc đo ngày 2026-12-22 → câu lệnh đúng.
+HEARD_AS = [
+    # tất nhạt, tức nhạc, ất nhạt, tắp nhạc, hắt nhạc, phúc nhật, tất nhiệt, tức lạnh, tất nhiên
+    (re.compile(_LEADS + r"(?:t|th|h|ph|kh|c)?[aou](?:t|p|c|ch) (?:nh(?:a|ie|i|u)(?:c|t|p|ch)|nhien|lanh|lac)" + _TAIL), "tắt nhạc"),
+    # hình nhạc lại, đừng nhắc lại, đừng nhập lại, đừng nghe lại
+    (re.compile(_LEADS + r"(?:dung|ngung|hinh|tinh|dinh|gung|rung) (?:nhac|(?:nh(?:a|ie|i|u)(?:c|t|p|ch)|nghe) (?:lai|lay))" + _TAIL), "dừng nhạc"),
+    (re.compile(_LEADS + r"doi ba[iy] (?:khac|khach|khat|kathy)" + _TAIL), "đổi bài khác"),
+    (re.compile(_LEADS + r"nho nh(?:ac|at|ap) (?:lai|lay|xuong|di)"), "nhỏ nhạc lại"),
+]
+# Nghe ra đúng các chữ này thì là câu có nghĩa khác, không sửa.
+HEARD_RIGHT = re.compile(r"\b(?:thích|phát|hát|các|đúng nhạc|cất)\b", re.I)
+
+
+def correct_heard(text: str) -> str:
+    """Sửa câu nghe được bằng micro lúc nhạc đang phát: cả câu nghe giống một lệnh nhạc thì trả về lệnh đó."""
+    if HEARD_RIGHT.search(text) or STOP_MUSIC.search(text):
+        return text
+    said = fold(text)
+    return next((order for pattern, order in HEARD_AS if pattern.fullmatch(said)), text)
+
+
 # Không phải bảo tắt ngay: bật bài khác, đừng tắt, hẹn giờ, kể chuyện đã qua.
 NOT_STOP = re.compile(
     r"\b(?:(?:bật|mở|phát|chơi|đổi|chuyển|nghe) (?:\w+ ){0,2}khác|(?:đừng|khoan|chưa|không) (?:\w+ )?(?:tắt|dừng|ngừng|ngưng)"

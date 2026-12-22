@@ -140,8 +140,9 @@ def _phrase_pattern(phrase: str) -> re.Pattern:
 
 class SpeechToText(ABC):
     @abstractmethod
-    def transcribe(self, samples: np.ndarray) -> str:
-        """samples: float32 16 kHz mono. Chạy chặn (gọi trong luồng riêng)."""
+    def transcribe(self, samples: np.ndarray, hint: str = "") -> str:
+        """samples: float32 16 kHz mono. Chạy chặn (gọi trong luồng riêng).
+        hint: câu mách trước để máy nghe nghiêng về các từ này (ví dụ lệnh nhạc lúc nhạc đang phát)."""
 
     def load(self) -> None:
         """Nạp mô hình trước (để lần nói đầu không chậm)."""
@@ -177,9 +178,9 @@ class WhisperCppSTT(SpeechToText):
         )
         log.info("Đã nạp mô hình nghe %s (%.1f giây)", self.model_path.name, time.monotonic() - t0)
 
-    def transcribe(self, samples: np.ndarray) -> str:
+    def transcribe(self, samples: np.ndarray, hint: str = "") -> str:
         self.load()
-        segments = self._model.transcribe(samples)
+        segments = self._model.transcribe(samples, initial_prompt=hint)  # luôn đặt, vì thư viện nhớ giá trị lần trước
         return " ".join(s.text.strip() for s in segments)
 
 
@@ -315,12 +316,14 @@ class FasterWhisperSTT(SpeechToText):
         log.info("Đã nạp mô hình nghe faster-whisper large-v3-turbo trên %s (%.1f giây)", self.device,
                  time.monotonic() - t0)
 
-    def transcribe(self, samples: np.ndarray) -> str:
+    def transcribe(self, samples: np.ndarray, hint: str = "") -> str:
         self.load()
         options: dict[str, Any] = {}
         if self.vad_threshold > 0:
             options = {"vad_filter": True, "vad_parameters": {
                 "threshold": self.vad_threshold, "min_silence_duration_ms": 1000, "speech_pad_ms": 400}}
+        if hint:
+            options["initial_prompt"] = hint
         segments, _ = self._model.transcribe(
             samples, language=self.language, beam_size=self.beam_size, condition_on_previous_text=False, **options,
         )
@@ -347,9 +350,9 @@ class FirstWorkingSTT(SpeechToText):
             self.backup.load()
             self.active = self.backup
 
-    def transcribe(self, samples: np.ndarray) -> str:
+    def transcribe(self, samples: np.ndarray, hint: str = "") -> str:
         self.load()
-        return self.active.transcribe(samples)
+        return self.active.transcribe(samples, hint) if hint else self.active.transcribe(samples)
 
 
 class PiperTTS(TextToSpeech):
@@ -479,14 +482,14 @@ class VoiceService:
             raise VoiceError("too_long", "File ghi âm lớn quá.")
         return await self.listen_samples(read_wav(data, self.max_seconds))
 
-    async def listen_pcm(self, raw: bytes, rate: int = SAMPLE_RATE, channels: int = 1) -> tuple[str, float]:
+    async def listen_pcm(self, raw: bytes, rate: int = SAMPLE_RATE, channels: int = 1, hint: str = "") -> tuple[str, float]:
         """Âm thanh PCM 16 bit gửi qua WebSocket → (chữ, số giây). Dài quá max_seconds thì chỉ nghe phần đầu."""
         if self.stt is None:
             raise VoiceError("voice_off", "Phần nghe đang tắt.")
         keep = int(self.max_seconds * rate) * 2 * channels
-        return await self.listen_samples(pcm_to_samples(raw[:keep], rate, channels))
+        return await self.listen_samples(pcm_to_samples(raw[:keep], rate, channels), hint)
 
-    async def listen_samples(self, samples: np.ndarray) -> tuple[str, float]:
+    async def listen_samples(self, samples: np.ndarray, hint: str = "") -> tuple[str, float]:
         if self.stt is None:
             raise VoiceError("voice_off", "Phần nghe đang tắt.")
         seconds = len(samples) / SAMPLE_RATE
@@ -495,10 +498,12 @@ class VoiceService:
 
         def run() -> str:
             with self._stt_lock:
-                return self.stt.transcribe(samples)
+                return self.stt.transcribe(samples, hint) if hint else self.stt.transcribe(samples)
 
         text = " ".join((await asyncio.to_thread(run)).split())
         folded = _fold(text)
+        if hint and folded == _fold(hint):
+            return "", seconds  # chỉ có nhạc: máy nghe chép lại nguyên câu mách
         if not folded or any(p.fullmatch(folded) for p in self.hallucinations):
             return "", seconds
         return text, seconds

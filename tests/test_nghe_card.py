@@ -242,3 +242,12 @@ def test_only_speech_is_transcribed(fake_fw, tmp_path):
     stt(tmp_path, vad_threshold=0).transcribe(np.zeros(16000, dtype=np.float32))
     assert "vad_filter" not in FakeWhisperModel.created[1].calls[-1]
     assert giong.make_faster_whisper({"faster_whisper": {"vad_threshold": 0.5}}).vad_threshold == 0.5
+
+
+def test_hint_goes_to_whisper_only_when_given(tmp_path, fake_fw):
+    mark_downloaded(tmp_path)
+    s = stt(tmp_path)
+    s.transcribe(np.zeros(16000, dtype=np.float32), "tắt nhạc đi")
+    s.transcribe(np.zeros(16000, dtype=np.float32))
+    calls = FakeWhisperModel.created[-1].calls
+    assert calls[-2]["initial_prompt"] == "tắt nhạc đi" and "initial_prompt" not in calls[-1]

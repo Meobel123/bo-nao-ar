@@ -2,7 +2,7 @@
 
 ## Trạng thái hiện tại
 
-- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 804 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 847 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -235,3 +235,8 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
   - "Sôi động" và "nhẹ nhàng" luôn lấy bài đứng đầu bảng Jamendo, chính là bài này (đã sửa ở mục trên).
   - Gemini nói "mình đổi sang jazz ngay đây" mà không gọi công cụ, hoặc nói "đang phát bài đó rồi", nên bài cũ phát tiếp. Giờ nhờ bật nhạc rõ ràng (kể cả "chơi jazz đi", không có chữ "nhạc") mà Gemini nói suông, lỗi hoặc quá 6 giây thì server tự bật (`Tool.own_args`).
   - Thử thật chỉ với Jamendo: 6 lần xin (sôi động, nhẹ nhàng, jazz, thư giãn, hip hop, jazz) ra 6 bài khác nhau. Chưa thử trên Windows.
+- 2026-12-22 (khuya): **Nhạc đang phát thì nghe lệch lệnh** ("tắt nhạc" thành "tất nhiên", hoặc không nghe rõ). Đã sửa phía server, chưa thử trên Windows:
+  - Lúc có nhạc: mách trước cho whisper các lệnh nhạc (`voice.music_hint`), sửa câu nghe lệch về đúng lệnh (`correct_heard`), Unity nhận `transcript` đã sửa. Lúc không có nhạc thì không đổi gì.
+  - Đo trên Mac bằng whisper.cpp, giọng máy đọc trộn nhạc (+3, 0, -6 dB): 16/35 lên 31/35 lần tắt được; 8 đoạn chỉ có nhạc không tắt nhầm lần nào. Nhạc to hơn giọng 12 dB thì không cách nào nghe được.
+  - Cần chủ dự án: Unity giảm nhạc còn khoảng 10 đến 20 phần trăm từ lúc `audio_start` tới khi nhận `reply`.
+  - **Còn mở:** người dùng báo nhân vật nói đã tắt mà nhạc vẫn phát. Server bản mới gửi đúng `stop_music` (đã xem gói tin thật); chờ kết quả log Windows để biết do code cũ hay do Unity.

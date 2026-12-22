@@ -39,7 +39,7 @@ from bo_nao.llm import LLMError, make_llm_client
 from bo_nao.log import setup_logging, write_turn
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import CharacterState
-from bo_nao.tools.music import is_local_host, music_folder
+from bo_nao.tools.music import correct_heard, is_local_host, music_folder
 from bo_nao.tools.registry import ToolEnv, make_tools
 from bo_nao.turn_queue import Job, TurnQueue
 
@@ -444,7 +444,12 @@ async def handle_audio_end(ws: WebSocket, audio: PendingAudio, brain: Brain, ses
         heard = "voice_off"
     else:
         try:
-            text, seconds = await voice.listen_pcm(bytes(audio.buf), audio.sample_rate, audio.channels)
+            loud = session.state.music_playing  # nhạc lọt vào micro: mách trước các lệnh nhạc, sửa câu nghe lệch
+            hint = (voice_cfg().get("music_hint") or "") if loud else ""
+            text, seconds = await voice.listen_pcm(bytes(audio.buf), audio.sample_rate, audio.channels, hint)
+            if loud and text and (fixed := correct_heard(text)) != text:
+                log.info("Đang có nhạc: nghe thành \"%s\", hiểu là \"%s\"", text if brain.log_conversation else "…", fixed)
+                text = fixed
             heard = "ok" if text else "not_heard"
         except VoiceError as e:
             log.warning("Nghe lỗi (%s): %s", e.code, e.text)
@@ -465,7 +470,8 @@ async def handle_audio_end(ws: WebSocket, audio: PendingAudio, brain: Brain, ses
 
     # Không nghe được gì: nhân vật nói câu xin nói lại, giữ nguyên tư thế (đang ngồi, đang nhảy thì vẫn vậy).
     cfg = voice_cfg()
-    say = (cfg.get("voice_off_text") if heard == "voice_off" else cfg.get("not_heard_text")) or \
+    not_heard = cfg.get("not_heard_music_text") if session.state.music_playing else None
+    say = (cfg.get("voice_off_text") if heard == "voice_off" else not_heard or cfg.get("not_heard_text")) or \
         "Mình chưa nghe rõ, bạn nói lại giúp mình nhé?"
     timings: dict[str, Any] = {"status_ms": status_ms, "stt_ms": stt_ms, "audio_seconds": round(seconds, 2)}
     voice_url = await make_voice_url(ws.app.state, say, base_url, t0 + TURN_TIMEOUT, timings)
