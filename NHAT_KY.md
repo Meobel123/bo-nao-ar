@@ -2,7 +2,7 @@
 
 ## Trạng thái hiện tại
 
-- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 725 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
+- **Đang theo bản giao việc V3** (`docs/BAN_GIAO_VIEC_V3.pdf`), hợp đồng **0.4.1** (2026-12-21). Code và test xong, `uv run pytest`: 804 passed. Chủ dự án đang thử với app Unity, server chạy trên máy Windows của người dùng.
 - Giai đoạn 1 xong và đã đẩy lên GitHub (commit `7878b01`).
 - Giai đoạn 2 (tính cách, bộ nhớ ngắn hạn, kiểm tra đầu ra, xử lý lỗi) và Công cụ 1 (thời tiết): đã commit.
 - **Đổi hợp đồng (người dùng đồng ý ngày 2026-12-13):** thêm mã lỗi `bad_output` (contract.json bản 0.2.0, PROTOCOL.md có bảng mã lỗi). **Cần báo chủ dự án.**
@@ -224,3 +224,14 @@ Không phải sửa `app.py`, `brain.py` hay `prompt.py`: dòng "chưa có công
 - 2026-12-21 (22:33 đến 22:38, máy Windows, chủ dự án thử với Unity): **7/7 lượt trả lời được và đều có file âm thanh.** Đọc giọng 1,3 đến 4,8 giây, cả lượt 3 đến 7,7 giây; một lượt Gemini báo 503 đã tự qua được nhờ mô hình dự phòng. Từ kết quả này tìm ra và sửa (chưa thử trên Windows):
   - **AI hứa suông mà không gọi công cụ:** "nên đem dù hay đem nón" không được đưa công cụ thời tiết (thiếu từ "đem"); "chơi nhạc jazz" có lúc AI nói "mình mở" mà không bật. Thêm `Tool.must_run`: nhờ rõ ràng mà AI chưa gọi thì server nhắc một lần, vẫn không gọi thì thay bằng câu nói thật.
   - **Nêu thể loại mà ra bài khác thể loại:** "jazz thư giãn" ra lofi hip hop. Giờ bài phải đúng thể loại (`music.genre_moods`), cả nhạc tự có và Jamendo.
+- 2026-12-22: **Chủ dự án báo hai lỗi: không tắt được nhạc bằng giọng nói, và xin thể loại gì cũng ra một bài.** Đã sửa, hợp đồng không đổi, chưa thử trên Windows và Unity:
+  - **Tắt nhạc:** trước đây phải chờ Gemini gọi công cụ, nên quá tải hay nói suông là không tắt. Giờ server tự nhận câu "tắt nhạc", "dừng nhạc lại", "đừng bật nhạc nữa"… và tắt luôn (`Tool.instant`). Lúc đang có nhạc thì nhận cả câu ngắn ("dừng lại", "thôi", "đủ rồi") và câu máy nghe nhầm.
+  - Đo trên Mac (giọng máy đọc trộn với nhạc thật): "tắt nhạc đi" nghe đúng tới khi nhạc to bằng giọng; "dừng nhạc lại" bị nghe thành "hình nhạc lại" cả khi yên tĩnh.
+  - **Chưa rõ:** Unity có thu tiếng trong lúc đang phát nhạc không. Nếu cửa sổ server không hiện câu nói lúc có nhạc thì phải sửa ở Unity.
+  - **Một bài lặp lại:** server luôn lấy bài đứng đầu bảng, nhạc tự có "Better Now" hợp với quá nhiều tâm trạng, và "nhạc pop" ra bài tên là "pop". Giờ chọn ngẫu nhiên trong các bài hợp nhất, tránh 30 bài vừa bật (server khởi động lại thì quên), thêm nhiều thể loại, và bỏ tên bài cũ khi Gemini tự điền lại.
+  - Jamendo chặn tạm (lỗi 429, mã 1015) khi bị gọi dồn: nhớ danh sách bài 30 phút.
+  - Thử thật với Gemini: 6 lần xin nhạc ra 6 bài khác nhau, tắt nhạc dưới 0,1 giây (chưa tính đọc giọng).
+- 2026-12-22 (tiếp): **Máy Windows của người dùng không có mp3, chỉ dùng Jamendo, xin kiểu gì cũng ra "Cosmic Inspiration" của ZaharVips.** Dựng lại trên Mac với code cũ (5a4e593), ra hai nguyên nhân:
+  - "Sôi động" và "nhẹ nhàng" luôn lấy bài đứng đầu bảng Jamendo, chính là bài này (đã sửa ở mục trên).
+  - Gemini nói "mình đổi sang jazz ngay đây" mà không gọi công cụ, hoặc nói "đang phát bài đó rồi", nên bài cũ phát tiếp. Giờ nhờ bật nhạc rõ ràng (kể cả "chơi jazz đi", không có chữ "nhạc") mà Gemini nói suông, lỗi hoặc quá 6 giây thì server tự bật (`Tool.own_args`).
+  - Thử thật chỉ với Jamendo: 6 lần xin (sôi động, nhẹ nhàng, jazz, thư giãn, hip hop, jazz) ra 6 bài khác nhau. Chưa thử trên Windows.

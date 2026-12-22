@@ -31,6 +31,7 @@ class TurnContext:
     state: Any = None
     # Bộ nhớ ngắn hạn của phiên (công cụ quên ghi chuyện cần quên vào đây).
     memory: Any = None
+    user_text: str = ""  # câu người dùng vừa nói
     # Lệnh do công cụ sinh ra trong lượt này (play_music, stop_music, set_volume) và hành động đi kèm.
     # Brain gắn chúng vào câu trả lời sau cổng kiểm tra; LLM không tự viết lệnh.
     commands: list[dict[str, Any]] = field(default_factory=list)
@@ -90,6 +91,11 @@ class Tool(ABC):
         """Lệnh chắc chắn phải có khi người dùng bảo thẳng mà LLM quên gọi công cụ (chỉ nói suông). Mặc định: không có."""
         return []
 
+    def instant(self, user_text: str, state: Any) -> bool:
+        """Lệnh rõ ràng tới mức server chạy công cụ luôn, không hỏi LLM (nhanh, và vẫn chạy khi LLM quá tải).
+        Câu trả lời lấy từ template_reply. Chỉ dùng cho công cụ không cần tham số."""
+        return False
+
     # Câu nói thật khi must_run mà LLM nhắc rồi vẫn không gọi công cụ.
     skipped_text: str = ""
 
@@ -97,6 +103,10 @@ class Tool(ABC):
         """Người dùng nhờ rõ ràng nên bắt buộc phải gọi công cụ. LLM chỉ nói suông ("để mình xem") thì server nhắc một lần.
         Chỉ nhận câu chắc chắn: nhận nhầm sẽ tốn thêm một lần hỏi LLM."""
         return False
+
+    def own_args(self, user_text: str) -> dict[str, Any] | None:
+        """Tham số để server tự chạy công cụ khi must_run mà LLM không gọi hoặc bị lỗi. None: không tự chạy được."""
+        return None
 
     def template_reply(self, args: dict[str, Any], result: dict[str, Any]) -> str | None:
         """Câu trả lời theo mẫu từ kết quả vừa lấy, dùng khi LLM không kịp viết câu trả lời.

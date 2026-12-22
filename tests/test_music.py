@@ -13,6 +13,7 @@ import bo_nao.app as app_mod
 from bo_nao import config
 from bo_nao.app import SessionStore, app
 from bo_nao.brain import Brain
+from bo_nao.llm import LLMError
 from bo_nao.memory import ShortTermMemory
 from bo_nao.state import DANCES, CharacterState
 from bo_nao.tools import TurnContext
@@ -156,14 +157,14 @@ def test_jamendo_search_by_name():
 
 def test_jamendo_search_by_mood_tags():
     j = jamendo()
-    run(j.find_by_tags(["relaxing", "calm"]))
+    run(j.list_by_tags(["relaxing", "calm"]))
     p = j.net.requests[0].url.params
     assert p["fuzzytags"] == "relaxing calm" and "search" not in p
 
 
 def test_jamendo_without_client_id_no_network():
     j = jamendo(client_id="")
-    assert run(j.match("x", "")) is None and run(j.find_by_tags([])) is None and j.net.requests == []
+    assert run(j.match("x", "")) is None and run(j.list_by_tags([])) == [] and j.net.requests == []
 
 
 @pytest.mark.parametrize("handler", [
@@ -217,14 +218,14 @@ def test_right_song_is_picked_even_when_listed_later(tmp_path, args):
 
 
 @pytest.mark.parametrize("query, title", [
-    ("jazz thư giãn", "Jazz Êm"),  # lỗi thật ngày 2026-12-21: ra bài lofi hip hop
-    ("nhạc jazz", "Jazz Nhanh"), ("nhạc thư giãn", "Lofi"), ("rock buồn", None),
+    ("jazz thư giãn", {"Jazz Nhanh", "Jazz Êm"}),  # lỗi thật ngày 2026-12-21: ra bài lofi hip hop
+    ("nhạc jazz", {"Jazz Nhanh", "Jazz Êm"}), ("nhạc hip hop", {"Lofi"}), ("rock buồn", {None}),
 ])
 def test_named_genre_must_match(tmp_path, query, title):
     f = finder(tmp_path, files=[], handler=results(
         ("Lofi", "A", "hiphop", "relaxing"), ("Jazz Nhanh", "B", "jazz"), ("Jazz Êm", "C", "jazz", "lounge")))
     t = run(f.find(query))
-    assert (t.title if t else None) == title
+    assert (t.title if t else None) in title
 
 
 def test_named_genre_must_match_in_own_library(tmp_path):
@@ -233,6 +234,163 @@ def test_named_genre_must_match_in_own_library(tmp_path):
     assert lib.find("rock sôi động", ["sôi động", "rock"], ["rock"]).title == "B"
     assert lib.find("jazz sôi động", ["sôi động", "jazz"], ["jazz"]) is None
     assert lib.find("sôi động", ["sôi động"]).title == "A"
+
+
+def many(n=20, genre="pop"):
+    return results(*((f"Bài {i}", f"Nghệ sĩ {i}", genre) for i in range(n)))
+
+
+@pytest.mark.parametrize("query", ["nhạc pop", "bật nhạc đi", "", "sôi động", "bài khác"])
+def test_same_request_gives_different_songs(tmp_path, query):
+    """Lỗi thật ngày 2026-12-22: xin kiểu gì cũng ra đúng một bài đứng đầu bảng."""
+    f = finder(tmp_path, files=[], handler=many())
+    got = []
+    for _ in range(12):
+        t = run(f.find(query))
+        f.played(t)
+        got.append(t.title)
+    assert len(set(got)) == 12
+
+
+def test_own_songs_are_not_repeated_while_others_exist(tmp_path):
+    f = finder(tmp_path, {"A.mp3": {"ten": "A", "the_loai": ["pop"], "tam_trang": ["sôi động"]}}, files=["A.mp3"], handler=many())
+    got = []
+    for q in ["sôi động", "nhạc pop", "bật nhạc đi", "sôi động"]:
+        t = run(f.find(q))
+        f.played(t)
+        got.append(t.title)
+    assert got[0] == "A" and "A" not in got[1:]
+    assert run(f.find(title="A")).title == "A"  # nêu đích danh thì vẫn bật
+
+
+def test_only_songs_available_are_reused(tmp_path):
+    files = {"A.mp3": {"ten": "A"}, "B.mp3": {"ten": "B"}}
+    f = finder(tmp_path, files, files=list(files), handler=lambda r: httpx.Response(500, text="oops"))
+    got = []
+    for _ in range(4):
+        t = run(f.find("bật nhạc đi"))
+        f.played(t)
+        got.append(t.title)
+    assert set(got[:2]) == {"A", "B"} and got[2:] == got[:2]
+
+
+def test_genre_word_is_not_a_song_title(tmp_path):
+    """Xin "nhạc bolero" không bật một bài khác loại chỉ vì nó tên là Bolero."""
+    songs = [("Bolero", "X", "drumnbass"), *((f"B{i}", "Y", "bolero") for i in range(4))]
+    assert run(finder(tmp_path, files=[], handler=results(*songs)).find("nhạc bolero")).title != "Bolero"
+
+
+@pytest.mark.parametrize("said, args, stays", [
+    ("bật nhạc rock đi", {"query": "Bài 0", "title": "Bài 0"}, False),
+    ("đổi bài khác đi", {"query": "Bài 0 của Nghệ sĩ 0", "title": "Bài 0", "artist": "Nghệ sĩ 0"}, False),
+    ("đổi bài khác đi", {"query": "bài khác"}, False),
+    ("bật lại bài lúc nãy", {"query": "Bài 0", "title": "Bài 0"}, True),
+    ("bật Bài 0 đi", {"query": "Bài 0", "title": "Bài 0"}, True),
+])
+def test_llm_filling_old_title_does_not_repeat_song(tmp_path, said, args, stays):
+    f = finder(tmp_path, files=[], handler=many(genre="rock"))
+    f.played(Track("Bài 0", "Nghệ sĩ 0", "https://x/0.mp3", "", "jamendo"))
+    turn = TurnContext(user_text=said)
+    run(PlayMusicTool(f).run(args, turn))
+    assert (turn.commands[0]["title"] == "Bài 0") is stays
+
+
+def test_every_genre_differs_without_own_files(tmp_path):
+    """Lỗi thật ngày 2026-12-22 trên máy Windows: không có mp3, xin kiểu gì cũng ra bài đứng đầu Jamendo."""
+    songs = [("Cosmic Inspiration", "ZaharVips", "futurebass", "acoustic"), *((f"{g}{i}", "X", g) for g in ("jazz", "hiphop", "pop") for i in range(5))]
+    f = finder(tmp_path, files=[], handler=results(*songs))
+    for q, g in [("nhạc jazz", "jazz"), ("hip hop", "hiphop"), ("hiphop", "hiphop"), ("nhạc pop", "pop")]:
+        t = run(f.find(q))
+        f.played(t)
+        assert g in t.genres
+
+
+@pytest.mark.parametrize("outputs", [
+    [reply_json("Được rồi, mình đổi sang nhạc jazz ngay đây!")],  # nói suông, lỗi thật ngày 2026-12-22
+    [LLMError("bad_response", "quá tải", 503)], [30],
+])
+def test_server_plays_music_itself_when_llm_does_not(tmp_path, monkeypatch, outputs):
+    monkeypatch.setattr("bo_nao.brain.OWN_WAIT_SECONDS", 0.1)
+    b = music_brain(tmp_path, FakeLLM(outputs))
+    b.tools["play_music"] = PlayMusicTool(finder(tmp_path, files=[], handler=many(genre="jazz")))
+    r = respond(b, "đổi sang nhạc jazz đi", CharacterState(music_playing=True, posture="dancing", current_action="hiphop"))
+    assert [c["cmd"] for c in r.reply.commands] == ["play_music"]
+    assert r.reply.commands[0]["title"] in r.reply.text and r.reply.action == "dance_rumba"
+
+
+def test_server_plays_nothing_when_song_not_found(tmp_path):
+    b = music_brain(tmp_path, FakeLLM([reply_json("Mình mở Lạc Trôi nha!")]))
+    b.tools["play_music"] = PlayMusicTool(finder(tmp_path, files=[], handler=many()))
+    r = respond(b, "mở bài Lạc Trôi đi", CharacterState())
+    assert r.reply.commands == [] and "không tìm thấy Lạc Trôi" in r.reply.text
+
+
+def test_other_song_keeps_last_mood(tmp_path):
+    seen = []
+
+    def handler(r):
+        seen.append(r.url.params.get("fuzzytags"))
+        return many(genre="jazz")(r)
+
+    tool = PlayMusicTool(finder(tmp_path, files=[], handler=handler))
+    run(tool.run({"query": "nhạc jazz"}, TurnContext(user_text="bật nhạc jazz")))
+    run(tool.run({"query": "bài khác"}, TurnContext(user_text="đổi bài khác đi")))
+    assert set(seen) == {"jazz"}
+
+
+def test_song_list_is_kept_when_jamendo_blocks_us(tmp_path, monkeypatch):
+    """Lỗi 429 thật ngày 2026-12-22: vẫn đổi được bài nhờ danh sách đã lấy."""
+    calls = []
+
+    def handler(r):
+        calls.append(1)
+        return many()(r) if len(calls) == 1 else httpx.Response(429, text="error code: 1015")
+
+    f = finder(tmp_path, files=[], handler=handler)
+    a = run(f.find("nhạc pop"))
+    f.played(a)
+    assert run(f.find("nhạc pop")).title != a.title and len(calls) == 1  # chưa hết hạn: không gọi lại
+    monkeypatch.setattr("bo_nao.tools.music.LIST_KEEP_SECONDS", 0)
+    assert run(f.find("nhạc pop")).title != a.title and len(calls) == 2
+    with pytest.raises(MusicError, match="429"):
+        run(f.find("nhạc rock"))
+
+
+# ----- Tắt nhạc bằng giọng nói -----
+
+@pytest.mark.parametrize("text", [
+    "tắt nhạc", "Tắt nhạc đi.", "Mây ơi, tắt nhạc giúp mình với", "dừng nhạc lại", "ngưng bài hát này đi", "tắt cái nhạc đó đi",
+    "đừng bật nhạc nữa", "thôi không nghe nhạc nữa", "nhạc tắt đi", "la la la tắt nhạc đi em ơi", "stop music",
+])
+@pytest.mark.parametrize("playing", [True, False])
+def test_stop_order_runs_without_llm(tmp_path, text, playing):
+    """Gemini quá tải (FakeLLM không có câu trả lời nào) thì vẫn tắt được."""
+    state = CharacterState(posture="dancing", current_action="hiphop", music_playing=playing)
+    r = respond(music_brain(tmp_path, FakeLLM([])), text, state)
+    assert r.reply.commands == [{"cmd": "stop_music"}] and r.reply.action == "idle" and r.reply.text
+
+
+@pytest.mark.parametrize("text", [
+    "tắt đi", "Dừng lại", "thôi", "im lặng đi", "đủ rồi", "Mây ơi dừng lại đi",
+    "Tắt nhạt đi", "Hình nhạc lại", "Tình nhạc lại",  # máy nghe nhầm, đo thật ngày 2026-12-22
+])
+def test_short_or_misheard_stop_only_while_playing(text):
+    tool = StopMusicTool()
+    on = CharacterState(posture="dancing", current_action="hiphop", music_playing=True)
+    assert tool.wanted(text) and tool.instant(text, on)
+    assert not tool.instant(text, CharacterState())
+
+
+@pytest.mark.parametrize("text", [
+    "đừng tắt nhạc", "bật nhạc đi", "nhạc hay quá", "tắt bài này rồi bật bài khác", "hết bài thì tắt nhạc nha", "10 phút nữa tắt nhạc",
+    "mình vừa tắt nhạc xong", "thôi kể chuyện cười đi", "mở nhạc nhỏ lại", "tắt nhạc rồi kể chuyện đi", "dừng lại ở đây một chút rồi đi tiếp", "đúng nhạc mình thích",
+])
+def test_not_a_plain_stop_order(text):
+    assert not StopMusicTool().instant(text, CharacterState(music_playing=True))
+
+
+def test_stop_here_while_following_is_left_to_llm():
+    assert not StopMusicTool().instant("dừng lại", CharacterState(music_playing=True, following=True))
 
 
 def test_artist_only_and_genre_words(tmp_path):

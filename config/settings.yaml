@@ -187,22 +187,43 @@ music:
   # Câu nhân vật nói khi Unity báo hết bài (music_ended).
   ended_text: "Hết bài rồi nè. Bạn muốn nghe thêm bài nữa không?"
   # Từ tâm trạng người dùng hay nói → thẻ nhạc để tìm (Jamendo dùng thẻ tiếng Anh).
+  # Không dùng thẻ "acoustic" cho tâm trạng: Jamendo gắn thẻ này cho gần như mọi bài, kể cả rock và nhạc điện tử.
   moods:
-    nhẹ nhàng: [relaxing, calm, chillout, acoustic, piano, lounge]
+    nhẹ nhàng: [relaxing, calm, peaceful, chillout, lounge]
     thư giãn: [relaxing, calm, chillout, ambient, lounge]
-    êm dịu: [relaxing, calm, acoustic, piano]
+    êm dịu: [relaxing, calm, peaceful, soft]
     sôi động: [energetic, dance, pop, electronic, party, upbeat]
     vui: [happy, upbeat, pop]
     buồn: [sad, melancholic, ballad]
     lãng mạn: [romantic, love, ballad]
     hip hop: [hiphop, rap]
+    hiphop: [hiphop, rap]
     rap: [hiphop, rap]
     rock: [rock]
     jazz: [jazz]
     cổ điển: [classical]
     piano: [piano]
+    chill: [chillout, relaxing, lounge]
+    không lời: [instrumental, ambient]
+    ngủ: [sleep, calm, relaxing]
+    tập trung: [ambient, calm, instrumental]
+    pop: [pop]
+    nhạc trẻ: [pop]
+    điện tử: [electronic, edm, house]
+    edm: [edm, electronic, house]
+    lofi: [lofi, chillhop]
+    ballad: [ballad]
+    acoustic: [singersongwriter, folk, acoustic]
+    đồng quê: [country]
+    country: [country]
+    latin: [latin]
+    r&b: [rnb]
+    rnb: [rnb]
+    blues: [blues]
+    metal: [metal]
+    reggae: [reggae]
   # Mục nào ở trên là thể loại: người dùng nêu thì bài phải đúng thể loại đó ("jazz thư giãn" không ra lofi).
-  genre_moods: [hip hop, rap, rock, jazz, cổ điển]
+  genre_moods: [hip hop, hiphop, rap, rock, jazz, cổ điển, pop, nhạc trẻ, điện tử, edm, lofi, đồng quê, country, latin, r&b, rnb, blues, metal, reggae]
   # Thể loại → điệu nhảy, theo bản giao việc V3 (một trong dance_graceful, dance_rumba, dance_passion, hiphop).
   # Bài có nhiều thể loại: "pop" xét sau cùng. Không khớp thể loại nào thì chọn ngẫu nhiên.
   dance_by_genre:

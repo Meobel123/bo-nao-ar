@@ -250,6 +250,11 @@ def test_weather_must_run(text, must):
 
 @pytest.mark.parametrize("text, must", [
     ("chơi nhạc jazz thư giãn đi bạn", True), ("Mây ơi, bật nhạc đi", True), ("cho mình nghe nhạc nhẹ", True), ("mở bài Lạc Trôi", True),
+    # Lỗi thật ngày 2026-12-22: AI nói "mình đổi ngay đây" mà không bật, bài cũ cứ phát tiếp.
+    ("đổi sang nhạc jazz đi", True), ("đổi sang jazz đi", True), ("chơi jazz đi", True), ("bật hip hop đi", True), ("mở hip-hop đi", True),
+    ("mình muốn nghe jazz", True), ("nhạc thư giãn đi", True), ("jazz đi", True), ("Bật nhạc jazz được không?", True),
+    ("chuyển qua nhạc nhẹ nhàng", True), ("nghe thư giãn ghê", False), ("nhẹ nhàng thôi mà", False), ("chơi vui quá", False),
+    ("đổi chủ đề đi", False), ("nhạc rock ồn quá", False),
     ("chơi bài với mình đi", False), ("đừng bật nhạc", False), ("bạn thích nghe nhạc gì", False), ("mở nhạc nhỏ lại", False),
     ("bài này hay ghê", False), ("hôm qua mình chơi nhạc với bạn bè", False),
 ])
