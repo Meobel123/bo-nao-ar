@@ -18,3 +18,8 @@ nhac/
 
 # Mô hình nghe và giọng đọc (tải bằng: uv run python -m bo_nao.giong tai)
 mo_hinh/
+
+# Báo cáo đồ án: có họ tên, MSSV của nhóm, không đưa lên kho công khai
+BAO_CAO*MAY*
+# Tệp tạm của Word
+~$*
